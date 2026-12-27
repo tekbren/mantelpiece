@@ -1,9 +1,30 @@
-/* "Mantelpiece" page. Everyone: tick the screens for your own albums. Admin: name the screens and say whose each album is.
+/* "Mantelpiece" page. Everyone: add your own accounts and tick the screens for your albums. Admin: approve sources, name the
+   screens and say whose each shared album is.
    The server checks every change; this page only asks. Names are written as text, never as HTML. */
 class MantelpiecePanel extends HTMLElement {
   set hass(h) { const first = !this._hass; this._hass = h; if (first) this.load(); }
   ws(type, more) { return this._hass.callWS({ type: `mantelpiece/${type}`, ...more }); }
   async act(type, more) { try { await this.ws(type, more); } finally { await this.load(); } }
+  /* A form keeps what was typed when the server says no, and shows why. */
+  form(parent, fields, button, type, more) {
+    const form = this.el("form", null, parent), inputs = {};
+    for (const [key, label, kind, options] of fields) {
+      const row = this.el("label", `${label} `, form); row.style.display = "block";
+      const input = this.el(options ? "select" : "input", null, row);
+      if (options) for (const [value, text] of options) this.el("option", text, input).value = value;
+      else { input.type = kind || "text"; input.autocomplete = kind === "password" ? "new-password" : "off"; }
+      if (kind === "checkbox") input.checked = true;
+      inputs[key] = input;
+    }
+    const submit = this.el("button", button, form), error = this.el("p", "", form);
+    error.style.color = "var(--error-color)";
+    form.onsubmit = async (event) => {
+      event.preventDefault(); submit.disabled = true; error.textContent = "";
+      const values = Object.fromEntries(Object.entries(inputs).map(([k, i]) => [k, i.type === "checkbox" ? i.checked : i.value]));
+      try { await this.ws(type, { ...values, ...more }); await this.load(); }
+      catch (e) { error.textContent = e.message || "That did not work"; submit.disabled = false; }
+    };
+  }
   el(tag, text, parent) { const e = document.createElement(tag); if (text != null) e.textContent = text; parent?.append(e); return e; }
   choose(parent, users, value, none, onchange) {
     const s = this.el("select", null, parent);
@@ -17,9 +38,23 @@ class MantelpiecePanel extends HTMLElement {
     this.textContent = "";
     const root = this.el("div", null, this);
     root.style.cssText = "padding:20px;max-width:640px;margin:auto;color:var(--primary-text-color)";
+    if (!d.screens[d.me]) {
+      this.el("h2", "Your accounts", root);
+      const servers = Object.entries(d.servers);
+      if (!servers.length) this.el("p", "No sources are approved yet. An administrator adds them below.", root);
+      for (const a of d.accounts) {
+        const p = this.el("p", `${a.username} on ${d.servers[a.server]?.name}${a.down ? " (not reachable)" : ""} `, root);
+        this.el("button", "Remove", p).onclick = () => this.act("account", { remove: a.id });
+      }
+      if (servers.length) {
+        this.el("p", "Only albums you made yourself are used. Your password is kept by Home Assistant, where its administrators can reach it.", root);
+        this.form(root, [["server", "Source", null, servers.map(([id, s]) => [id, `${s.name} (${s.url})`])], ["username", "User name"],
+          ["password", "Password", "password"], ["otp", "Two-factor code (if on)"]], "Add account", "account");
+      }
+    }
     this.el("h2", "Your albums", root);
     const mine = d.albums.filter((a) => a.owner === d.me);
-    if (!mine.length) this.el("p", "None yet. Share an album with the screens account, then ask an administrator to give it to you.", root);
+    if (!mine.length) this.el("p", "None yet. Add your account above, or share an album with the screens account and ask an administrator to give it to you.", root);
     for (const a of mine) {
       this.el("h3", a.name, root);
       if (!a.screens.length) this.el("p", "Showing nowhere.", root);
@@ -42,13 +77,17 @@ class MantelpiecePanel extends HTMLElement {
       box.onchange = () => save({ no_repeat: box.checked });
     }
     if (!d.admin) return;
+    this.el("h2", "Approved sources", root);
+    this.el("p", "Synology servers people may sign in to. Use https; over http, passwords cross the network in the clear.", root);
+    for (const [id, s] of Object.entries(d.servers)) { const p = this.el("p", `${s.name}: ${s.url} `, root); this.el("button", "Remove (and its accounts)", p).onclick = () => this.act("server", { remove: id }); }
+    this.form(root, [["name", "Name"], ["url", "Address, e.g. https://nas.local:5001"], ["verify_ssl", "Check the certificate", "checkbox"]], "Approve source", "server");
     this.el("h2", "Folders", root);
     this.el("p", "A folder inside a Home Assistant media folder. Mount network shares there.", root);
     for (const [id, f] of Object.entries(d.folders)) { const p = this.el("p", `${f.name}: ${f.path} `, root); this.el("button", "Remove", p).onclick = () => this.act("folder", { remove: id }); }
     const add = this.el("p", null, root), path = this.el("input", null, add); path.placeholder = "/media/photos";
     this.el("button", "Add folder", add).onclick = () => this.act("folder", { path: path.value });
     this.el("h2", "Whose album is whose", root);
-    for (const a of d.albums) { const p = this.el("p", `${a.name}: `, root); this.choose(p, d.users, a.owner, "nobody", (owner) => this.act("owner", { key: a.key, owner })); }
+    for (const a of d.albums.filter((x) => !x.personal)) { const p = this.el("p", `${a.name}: `, root); this.choose(p, d.users, a.owner, "nobody", (owner) => this.act("owner", { key: a.key, owner })); }
     this.el("h2", "Screens", root);
     this.el("p", "Each screen signs in as its own Home Assistant user.", root);
     for (const u of d.users) {

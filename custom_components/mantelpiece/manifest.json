@@ -1,10 +1,17 @@
 {
   "domain": "mantelpiece",
   "name": "Mantelpiece",
+  "categories": [
+    "productivity_information.documents_photos"
+  ],
   "codeowners": [
     "@tekbren"
   ],
   "config_flow": true,
+  "connectivity": [
+    "network",
+    "host"
+  ],
   "dependencies": [
     "http",
     "frontend",
@@ -16,5 +23,5 @@
   "issue_tracker": "https://github.com/tekbren/mantelpiece/issues",
   "requirements": [],
   "single_config_entry": true,
-  "version": "0.1.0"
+  "version": "0.2.0"
 }

@@ -66,9 +66,15 @@ class Synology:
         return {str(a["id"]): {"name": a.get("name", str(a["id"])), "passphrase": a["passphrase"]}
                 for a in found if a.get("id") is not None and a.get("passphrase")}
 
-    async def photos(self, passphrase):
+    async def own_albums(self):
+        """{key: {"name", "album_id"}} for the albums this account made itself (not ones shared with it)."""
+        found = await self._all({"api": "SYNO.Foto.Browse.Album", "version": "1", "method": "list"}, 100)
+        return {str(a["id"]): {"name": a.get("name", str(a["id"])), "album_id": a["id"]} for a in found if a.get("id") is not None}
+
+    async def photos(self, passphrase=None, album_id=None):
+        which = {"passphrase": passphrase} if passphrase else {"album_id": str(album_id)}
         items = await self._all({"api": "SYNO.Foto.Browse.Item", "version": "1", "method": "list",
-                                 "passphrase": passphrase, "additional": json.dumps(["thumbnail"])}, 1000)
+                                 "additional": json.dumps(["thumbnail"])} | which, 1000)
         out = []
         for item in items:
             thumb = (item.get("additional") or {}).get("thumbnail") or {}
@@ -79,8 +85,9 @@ class Synology:
     async def image(self, passphrase, photo):
         unit, key = photo
         params = {"api": "SYNO.Foto.Thumbnail", "version": "2", "method": "get", "id": str(unit),
-                  "cache_key": json.dumps(str(key)), "type": json.dumps("unit"), "size": json.dumps("xl"),
-                  "passphrase": passphrase}
+                  "cache_key": json.dumps(str(key)), "type": json.dumps("unit"), "size": json.dumps("xl")}
+        if passphrase:
+            params["passphrase"] = passphrase
         async with self._http.get(self._url, params=params, headers=self._headers()) as r:
             kind = r.headers.get("Content-Type", "")
             if r.status != 200 or not kind.startswith("image/"):

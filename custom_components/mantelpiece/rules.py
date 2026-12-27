@@ -1,12 +1,17 @@
 """Who may see what. Pure functions, no Home Assistant imports, so they can be tested on their own.
 
 data = {"screens": {user_id: {"name": str, "owner": user_id | None}},      owner None = a shared screen
-        "albums":  {key: {"name": str, "owner": user_id | None, "screens": [user_id], ...}}}
+        "albums":  {key: {"name": str, "owner": user_id | None, "screens": [user_id], ...}},
+        "servers": {id: {"name", "url", "verify_ssl"}},                            addresses an administrator approved
+        "accounts": {id: {"user", "server", "username", "password", "device_id"}}}  one person's own sign-in
+
+An album from someone's own account carries "fixed": that user. It is theirs and cannot be given away.
 """
+from urllib.parse import urlsplit
 
 
 def empty():
-    return {"screens": {}, "albums": {}, "folders": {}}
+    return {"screens": {}, "albums": {}, "folders": {}, "servers": {}, "accounts": {}}
 
 
 def allowed(data, screen_id, key):
@@ -21,9 +26,9 @@ def visible(data, screen_id):
 
 
 def sync(data, found):
-    """found = {key: {"name", ...}} from the connector. New ones show nowhere; unshared ones disappear."""
+    """found = {key: {"name", ...}} from the connectors. New ones show nowhere; unshared ones disappear."""
     old = data["albums"]
-    data["albums"] = {k: {**v, "owner": old.get(k, {}).get("owner"), "screens": old.get(k, {}).get("screens", [])}
+    data["albums"] = {k: {**v, "owner": v.get("fixed") or old.get(k, {}).get("owner"), "screens": old.get(k, {}).get("screens", [])}
                       for k, v in found.items()}
 
 
@@ -39,6 +44,8 @@ def set_screen(data, screen_id, name, owner, remove=False):
 
 def set_owner(data, key, owner):
     album = data["albums"][key]
+    if album.get("fixed"):
+        raise PermissionError("this album belongs to the account it came from")
     if album["owner"] != owner:
         album["owner"], album["screens"] = owner, []          # the new owner starts from nothing
 
@@ -50,3 +57,39 @@ def set_shown(data, user_id, key, screen_ids):
         raise PermissionError("not your album")
     album["screens"] = [s for s in screen_ids
                         if s in data["screens"] and data["screens"][s]["owner"] in (None, user_id)]
+
+
+def source(key):
+    """The connection an album came through: "syn", "dir" or "acc:<account>"."""
+    return key.rsplit(":", 1)[0]
+
+
+def server_address(url):
+    """A tidy http(s) address with no sign-in, query or fragment in it, or None."""
+    try:
+        parts = urlsplit(url.strip())
+        parts.port  # noqa: B018 - raises if it is not a number
+    except ValueError:
+        return None
+    if parts.scheme not in ("http", "https") or not parts.hostname or parts.username or parts.password or parts.query or parts.fragment:
+        return None
+    return f"{parts.scheme}://{parts.netloc}{parts.path}".rstrip("/")
+
+
+def add_server(data, ident, name, url, verify_ssl):
+    address = server_address(url)
+    if not address:
+        raise ValueError("not an address")
+    data["servers"][ident] = {"name": name.strip() or urlsplit(address).hostname, "url": address, "verify_ssl": verify_ssl}
+
+
+def drop_account(data, ident):
+    data["accounts"].pop(ident, None)
+    data["albums"] = {k: v for k, v in data["albums"].items() if source(k) != f"acc:{ident}"}
+
+
+def drop_server(data, ident):
+    """Its accounts go with it. There is no editing an address, so a password is never sent somewhere new."""
+    data["servers"].pop(ident, None)
+    for account in [i for i, a in data["accounts"].items() if a["server"] == ident]:
+        drop_account(data, account)
