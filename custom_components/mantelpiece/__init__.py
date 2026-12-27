@@ -412,7 +412,7 @@ async def async_setup_entry(hass, entry):
         for command in (ws_next, ws_get, ws_show, ws_owner, ws_screen, ws_folder, ws_play, ws_server, ws_account):
             websocket_api.async_register_command(hass, command)
     await panel_custom.async_register_panel(hass, webcomponent_name="mantelpiece-panel", frontend_url_path="mantelpiece",
-                                            module_url="/mantelpiece_static/panel.js?v=3", sidebar_title="Mantelpiece",
+                                            module_url="/mantelpiece_static/panel.js?v=4", sidebar_title="Mantelpiece",
                                             sidebar_icon="mdi:image-multiple", require_admin=False, config={})
     return True
 

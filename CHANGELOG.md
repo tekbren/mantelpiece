@@ -1,5 +1,15 @@
 # Changes
 
+## 0.4.0
+
+A new Mantelpiece page, made for phones as well as computers.
+
+- Separate areas: **My albums**, **Connections**, **Screens** and, for administrators only, **Set up**.
+- A card for each kind of service. Google Drive, OneDrive and signing in to your own network share are listed as not available yet.
+- First-time steps for people and for administrators.
+- It asks before removing anything, says what was saved or refused, and keeps what you typed when something is refused.
+- Follows the Home Assistant theme, light and dark, and has the sidebar button on phones.
+
 ## 0.3.0
 
 Security hardening.

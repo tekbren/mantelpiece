@@ -4,7 +4,7 @@ Family photos on the screens around your home, with Home Assistant. Each person 
 
 ![Tidy tiles on a portrait screen](docs/images/tidy.png)
 
-> **Early version (0.3).** The display, the sharing rules and the account handling have automated tests. **The Synology
+> **Early version (0.4).** The display, the sharing rules and the account handling have automated tests. **The Synology
 > connector has never run against a real NAS.** Expect problems, and please [report them](https://github.com/tekbren/mantelpiece/issues).
 
 ## What it does
@@ -31,7 +31,7 @@ Family photos on the screens around your home, with Home Assistant. Each person 
 Then add it under **Settings > Devices & services > Add integration > Mantelpiece** and follow the [setup guide](docs/setup.md).
 You can leave every field of that form empty.
 
-![The settings page as one person sees it](docs/images/page-person.png)
+![Choosing where each album shows](docs/images/page-person.png)
 
 ## Sources
 
@@ -39,7 +39,7 @@ You can leave every field of that form empty.
 |---|---|---|
 | Your own Synology Photos albums | An administrator approves the server; you add your account | Never run against a NAS |
 | Albums shared with one household Synology account | Administrator | Never run against a NAS |
-| A folder in a Home Assistant media folder | Administrator | Tested with test files only |
+| Folders and mounted network shares in a Home Assistant media folder | Administrator | Tested with test files only |
 
 ## Guides
 
@@ -58,7 +58,7 @@ sensors, starting by itself when nobody has touched the screen, more languages.
 ## Tests
 
 ```
-node --test tests/card.test.mjs
+node --test tests/*.test.mjs
 for t in tests/test_*.py; do python3 "$t"; done
 ```
 

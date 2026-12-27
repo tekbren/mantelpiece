@@ -30,7 +30,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: node --test tests/card.test.mjs
+      - run: node --test tests/*.test.mjs
       - run: for t in tests/test_*.py; do python3 "$t" || exit 1; done
       - name: A release tag matches the version number
         if: github.ref_type == 'tag'

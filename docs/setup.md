@@ -6,27 +6,29 @@ Words used here: a **screen** is a Home Assistant user that a display signs in a
 
 1. Install and add the integration (see the [README](../README.md#install)).
 2. Make a Home Assistant user **without administrator rights** for each display, for example "Fridge", and sign the display in as it.
-3. Open **Mantelpiece** in the sidebar.
-4. Under **Screens**, tick each display's user. Leave it "shared by everyone", or pick the person it belongs to.
-5. Choose at least one kind of source below.
+3. Open **Mantelpiece** in the sidebar and tap **Set up**. Only administrators see it. Work down its three steps.
+4. **Choose the screens:** turn on each display's user. Leave it on "Everyone's", or pick the one person whose photos it may show.
+5. **Allow places photos come from:** add at least one of the kinds below.
+6. **Say whose each shared album is:** only needed for folders and a household account.
 
-![The settings page as an administrator sees it](images/page-admin.png)
+![The Set up area, which only administrators see](images/page-admin.png)
 
-### Approve a Synology server
+### A Synology server
 
-Under **Approved sources**, give a name and the address, for example `https://nas.local:5001`. People can only sign in to
-servers on this list. To change an address, remove it and add it again; accounts on it are removed with it, so a stored
-password is never sent somewhere new.
+Under **Synology Photos**, tap **Add a server** and give a name and the address, for example `https://nas.local:5001`.
+People can only sign in to servers on this list. To change an address, remove it and add it again; accounts on it are
+removed with it, so a stored password is never sent somewhere new.
 
-### Or add a folder
+### A folder or network share
 
-Under **Folders**, give a folder inside a Home Assistant media folder, for example `/media/holidays`. Use a folder that
-holds only pictures you are happy to show. Then, under **Whose album is whose**, pick its owner.
+Under **Folders and network shares**, tap **Add a folder** and give a folder inside a Home Assistant media folder, for
+example `/media/holidays`. Mount a network share there first; you can add as many as you like. Use folders that hold only
+pictures you are happy to show. Then pick each one's owner in step 3.
 
-### Or use one household account (optional)
+### One household account (optional)
 
 When adding the integration, you can give one Synology account **without administrator rights** that people share albums
-with. Those albums appear under **Whose album is whose** and show nowhere until you give each one an owner.
+with. Those albums appear in step 3 and show nowhere until you give each one an owner.
 
 To change that account or its password, remove the integration and add it again. **This also deletes everyone's own
 accounts, ticks and approved sources.**
@@ -34,10 +36,17 @@ accounts, ticks and approved sources.**
 ## 2. Each person
 
 1. Sign in to Home Assistant as yourself and open **Mantelpiece**.
-2. Under **Your accounts**, pick a source and type your Synology user name, password and two-factor code if you use one.
-3. Under **Your albums**, tick the screens that may show each album.
+2. Tap **Connect your photos**. On the **Synology Photos** card, pick the server and type your user name, password and
+   two-factor code if you use one. You can add more than one account.
+3. Under **My albums**, tap an album and turn on the screens that may show it.
 
-Only albums you made yourself are listed; albums other people shared with you are left out. Changes apply at once.
+![My albums, as one person sees it](images/page-person.png)
+
+Only albums you made yourself are listed; albums other people shared with you are left out. Changes save by themselves.
+Under **Screens** you can see what you are showing where, and choose the play order for a screen of your own.
+
+Google Drive, OneDrive and signing in to a network share with your own password are on the **Connections** page as "Not
+available yet".
 
 ## 3. Put it on a screen
 

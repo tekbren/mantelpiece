@@ -10,19 +10,19 @@ Reload the browser without its cache (or restart the phone app). Check the integ
 Restart Home Assistant after installing, then reload the browser.
 
 **The screen stays black.**
-In order: the screen's user is ticked under **Screens**; an album has an owner; the owner has ticked that screen; the
+In order: the screen's user is turned on under **Set up**; an album has an owner; the owner has turned that screen on under **My albums**; the
 display is signed in as the screen's user, not as you. A personal screen only shows its owner's albums.
 
-**There is no tick box under my album.**
+**There is no screen to choose under my album.**
 No screens are set up yet, or every screen belongs to someone else.
 
 **I cannot sign in to my Synology account.**
 Check the address the administrator approved, your password and the two-factor code. With a self-signed certificate the
-administrator has to untick "Check the certificate". Repeated failures can get Home Assistant blocked by the NAS
+administrator has to add the server with "Check the certificate" turned off. Repeated failures can get Home Assistant blocked by the NAS
 (Control Panel > Security > Protection).
 
 **My albums do not appear.**
-Only albums you made in Synology Photos are used, not ones shared with you. The list refreshes every 10 minutes, or when the page is opened.
+Only albums you made in Synology Photos are used, not ones shared with you. The list refreshes every 10 minutes, or when the page is opened or its refresh button is tapped.
 
 **"Not reachable" or a red cross on the screen.**
 A server did not answer. Your ticks are kept. Signing in again with the same user name also keeps them.
