@@ -1,0 +1,62 @@
+import importlib.util
+import unittest
+from pathlib import Path
+
+spec = importlib.util.spec_from_file_location("rules", Path(__file__).parents[1] / "custom_components/mantelpiece/rules.py")
+rules = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(rules)
+
+
+def house():
+    d = rules.empty()
+    rules.set_screen(d, "fridge", "Fridge", None)
+    rules.set_screen(d, "room", "Alex's room", "alex")
+    rules.sync(d, {"1": {"name": "Alex", "passphrase": "a"}, "2": {"name": "Jo", "passphrase": "j"}})
+    rules.set_owner(d, "1", "alex")
+    rules.set_owner(d, "2", "jo")
+    return d
+
+
+class Rules(unittest.TestCase):
+    def test_new_album_shows_nowhere(self):
+        d = house()
+        self.assertEqual(rules.visible(d, "fridge"), [])
+        self.assertEqual(rules.visible(d, "room"), [])
+
+    def test_only_the_owner_chooses(self):
+        d = house()
+        with self.assertRaises(PermissionError):
+            rules.set_shown(d, "jo", "1", ["fridge"])
+        rules.set_shown(d, "alex", "1", ["fridge", "room", "nosuch"])
+        self.assertEqual(d["albums"]["1"]["screens"], ["fridge", "room"])
+
+    def test_personal_screen_takes_only_its_owner(self):
+        d = house()
+        rules.set_shown(d, "jo", "2", ["fridge", "room"])
+        self.assertEqual(rules.visible(d, "room"), [])
+        d["albums"]["2"]["screens"].append("room")          # even if the store were wrong
+        self.assertFalse(rules.allowed(d, "room", "2"))
+
+    def test_someone_who_is_not_a_screen_sees_nothing(self):
+        d = house()
+        rules.set_shown(d, "alex", "1", ["fridge"])
+        self.assertEqual(rules.visible(d, "jo"), [])
+
+    def test_ticks_do_not_survive_changes(self):
+        d = house()
+        rules.set_shown(d, "alex", "1", ["fridge", "room"])
+        rules.set_screen(d, "room", "Jo's room", "jo")
+        self.assertEqual(d["albums"]["1"]["screens"], ["fridge"])
+        rules.set_owner(d, "1", "jo")
+        self.assertEqual(d["albums"]["1"]["screens"], [])
+
+    def test_unshared_album_disappears_and_kept_ticks_stay(self):
+        d = house()
+        rules.set_shown(d, "alex", "1", ["fridge"])
+        rules.sync(d, {"1": {"name": "Alex", "passphrase": "new"}})
+        self.assertEqual(rules.visible(d, "fridge"), ["1"])
+        self.assertNotIn("2", d["albums"])
+
+
+if __name__ == "__main__":
+    unittest.main()

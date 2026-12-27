@@ -1,0 +1,74 @@
+<!doctype html>
+<meta charset="utf-8"><title>Mantelpiece preview</title>
+<style>
+  body{margin:0;background:#1b1b1f;color:#eee;font:15px system-ui;display:flex;gap:28px;justify-content:center;align-items:flex-start;padding:20px;flex-wrap:wrap}
+  #screen{width:540px;height:960px;position:relative;background:#0b0b0d;border:10px solid #333;border-radius:18px;overflow:hidden;cursor:pointer;zoom:var(--zoom,1)}
+  #board{position:absolute;inset:0;padding:14px;display:flex;flex-direction:column;gap:10px}
+  #board div{background:#17171c;border:1px solid #2c2c34;border-radius:14px}
+  #board .row{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;background:none;border:0;height:60px}
+  mantelpiece-card{position:absolute;inset:0;opacity:0;pointer-events:none;transition:opacity 1.5s}
+  .asleep mantelpiece-card{opacity:1}
+  #panel{width:330px}label{display:block;margin:14px 0 2px}input[type=range]{width:100%}button{font:inherit;padding:10px 14px;margin:6px 6px 0 0;border-radius:10px}
+  small{color:#aaa}select{font:inherit;padding:6px}#grid{color:#aaa;margin-top:4px}
+</style>
+<div id="screen">
+  <div id="board"><div style="height:110px;padding:14px;font-size:40px" id="clock"></div>
+    <div class="row"><div></div><div></div><div></div><div></div></div><div style="height:140px"></div><div style="height:60px"></div><div style="height:80px"></div><div style="flex:1;background:#1c3326"></div></div>
+  <mantelpiece-card></mantelpiece-card>
+</div>
+<div id="panel">
+  <h2>Pace and look</h2>
+  <label>Screen</label><select id="size"><option value="540x960,portrait,hd">Wall screen (portrait HD)</option><option value="960x540,landscape,hd">TV (landscape HD)</option><option value="960x540,landscape,4k">4K TV</option><option value="390x780,portrait,small">Phone (small)</option><option value="600x600,square,small">Square</option><option value="600x600,circle,small">Round frame</option><option value="320x320,square,tiny">Tiny frame</option></select>
+  <label><input type="checkbox" id="ocd"> <b>OCD mode</b> (tidy tiles)</label><div id="grid"></div>
+  <div id="controls"></div>
+  <label><input type="checkbox" id="clock_on"> Clock over the photos</label><label><input type="checkbox" id="weather_on"> Weather over the photos (made up)</label>
+  <label>Video <small>Under Development</small></label><input type="range" disabled value="0">
+  <label><input type="checkbox" id="one"> Break one of 3 sources</label><label><input type="checkbox" id="all"> Break all of them</label>
+  <p><button id="now">Start photos now</button><button id="wake">Show the board</button></p>
+  <label>Try your own pictures <small>(they stay in this browser)</small></label><input type="file" id="files" accept="image/*" multiple>
+  <p><small>A tap on the screen brings the board back.</small></p>
+  <pre id="yaml"></pre>
+</div>
+<script src="custom_components/mantelpiece/www/mantelpiece-card.js"></script>
+<script>
+  const screen_ = document.getElementById("screen"), card = document.querySelector("mantelpiece-card");
+  // made-up pictures, landscape and portrait
+  const sample = Array.from({ length: 12 }, (_, i) => {
+    const tall = i % 3 === 0, w = tall ? 600 : 800, h = tall ? 800 : 600, hue = i * 31;
+    return "data:image/svg+xml," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop stop-color="hsl(${hue} 60% 65%)"/><stop offset="1" stop-color="hsl(${hue + 60} 45% 30%)"/></linearGradient></defs><rect width="100%" height="100%" fill="url(#g)"/><circle cx="${w * .7}" cy="${h * .3}" r="${w * .09}" fill="#fff6c8"/><path d="M0 ${h} L${w * .3} ${h * .55} L${w * .55} ${h * .8} L${w * .75} ${h * .6} L${w} ${h * .9} V${h}Z" fill="hsl(${hue + 90} 30% 20%)"/><text x="30" y="60" font-size="44" font-family="sans-serif" fill="#fff">Sample ${i + 1}</text></svg>`);
+  });
+  const settings = { ...customElements.get("mantelpiece-card").DEFAULTS, idle: 180 };
+  let urls = sample, idleT;
+  const sources = () => [0, 1, 2].map((i) => ({ type: "list", urls, broken: document.getElementById("all").checked || (i === 0 && document.getElementById("one").checked) }));
+  const apply = () => { card.setConfig({ ...settings, sources: sources() }); if (screen_.classList.contains("asleep")) card.start(); else card.stop(); };
+  const wake = () => { screen_.classList.remove("asleep"); card.stop(); clearTimeout(idleT); idleT = setTimeout(sleep, settings.idle * 1000); };
+  const sleep = () => { screen_.classList.add("asleep"); card.start(); };
+  for (const [key, label, min, max, unit] of [["every", "New photo every", 1, 30, "s"], ["fade", "Fade takes", 0.5, 8, "s"], ["hold", "Stays fully visible", 2, 60, "s"], ["mess", "Messiness", 0, 100, "%"], ["max", "Most photos at once (messy, 0 = by size)", 0, 14, ""], ["columns", "Columns (OCD, 0 = choose)", 0, 5, ""], ["rows", "Rows (OCD, 0 = choose)", 0, 5, ""], ["min_size", "Smallest width", 20, 95, "%"], ["max_size", "Largest width", 30, 100, "%"], ["idle", "Starts after no touch for", 5, 600, "s"]]) {
+    const l = document.createElement("label"), r = document.createElement("input");
+    Object.assign(r, { type: "range", min, max, step: key === "fade" ? 0.5 : 1, value: settings[key] });
+    const show = () => { l.textContent = `${label}: ${r.value}${unit}`; };
+    r.oninput = show; r.onchange = () => { settings[key] = Number(r.value); apply(); yaml(); if (key === "idle") wake(); };
+    show(); document.getElementById("controls").append(l, r);
+  }
+  const yaml = () => { document.getElementById("yaml").textContent = Object.entries(settings).map(([k, v]) => `${k}: ${v}`).join("\n"); };
+  const resize = () => {
+    const [px, shape, size] = document.getElementById("size").value.split(","), [w, h] = px.split("x").map(Number);
+    Object.assign(settings, { shape, size });
+    Object.assign(screen_.style, { width: `${w}px`, height: `${h}px`, borderRadius: shape === "circle" ? "50%" : "18px" });
+    document.documentElement.style.setProperty("--zoom", Math.min(1, (innerHeight - 60) / (h + 20), Math.max(360, innerWidth - 420) / (w + 20)).toFixed(2));
+    const g = customElements.get("mantelpiece-card").grid(settings);
+    document.getElementById("grid").textContent = settings.ocd ? `${g.columns} columns × ${g.rows} rows on this screen` : "";
+  };
+  card.hass = { states: { "weather.demo": { state: "partlycloudy", attributes: { temperature: 24 } } } };
+  Object.assign(settings, { weather_entity: "weather.demo" });
+  document.getElementById("clock_on").onchange = (e) => { settings.show_clock = e.target.checked; apply(); yaml(); sleep(); };
+  document.getElementById("weather_on").onchange = (e) => { settings.show_weather = e.target.checked; apply(); yaml(); sleep(); };
+  for (const id of ["one", "all"]) document.getElementById(id).onchange = () => { apply(); sleep(); };
+  document.getElementById("size").onchange = () => { resize(); apply(); yaml(); sleep(); };
+  document.getElementById("ocd").onchange = (e) => { settings.ocd = e.target.checked; resize(); apply(); yaml(); sleep(); };
+  document.getElementById("controls").addEventListener("change", resize);
+  screen_.onclick = wake; document.getElementById("wake").onclick = wake; document.getElementById("now").onclick = () => { clearTimeout(idleT); sleep(); };
+  document.getElementById("files").onchange = (e) => { if (e.target.files.length) { urls = [...e.target.files].map((f) => URL.createObjectURL(f)); apply(); sleep(); } };
+  setInterval(() => { document.getElementById("clock").textContent = new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }); }, 1000);
+  resize(); apply(); yaml(); sleep();
+</script>
