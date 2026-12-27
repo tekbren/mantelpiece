@@ -32,3 +32,6 @@ jobs:
           node-version: 22
       - run: node --test tests/card.test.mjs
       - run: for t in tests/test_*.py; do python3 "$t" || exit 1; done
+      - name: A release tag matches the version number
+        if: github.ref_type == 'tag'
+        run: test "$GITHUB_REF_NAME" = "v$(jq -r .version custom_components/mantelpiece/manifest.json)"

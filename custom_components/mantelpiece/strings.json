@@ -1,4 +1,4 @@
 { "config": { "step": { "user": { "title": "Photo sources",
     "description": "For Synology Photos, use a new account with no administrator rights that people share their albums with. Leave the address empty to use folders only.",
-    "data": { "url": "Address, e.g. https://nas.local:5001", "username": "User name", "password": "Password", "otp": "Two-factor code (if on)", "verify_ssl": "Check the certificate" } } },
+    "data": { "url": "Address, e.g. {example}", "username": "User name", "password": "Password", "otp": "Two-factor code (if on)", "verify_ssl": "Check the certificate" } } },
   "error": { "cannot_connect": "Could not sign in to Synology." } } }
