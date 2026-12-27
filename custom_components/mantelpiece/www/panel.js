@@ -4,7 +4,10 @@
 class MantelpiecePanel extends HTMLElement {
   set hass(h) { const first = !this._hass; this._hass = h; if (first) this.load(); }
   ws(type, more) { return this._hass.callWS({ type: `mantelpiece/${type}`, ...more }); }
-  async act(type, more) { try { await this.ws(type, more); } finally { await this.load(); } }
+  async act(type, more) {
+    try { await this.ws(type, more); } catch (e) { window.alert(e.message || "That did not work"); }
+    await this.load();
+  }
   /* A form keeps what was typed when the server says no, and shows why. */
   form(parent, fields, button, type, more) {
     const form = this.el("form", null, parent), inputs = {};
@@ -38,17 +41,17 @@ class MantelpiecePanel extends HTMLElement {
     this.textContent = "";
     const root = this.el("div", null, this);
     root.style.cssText = "padding:20px;max-width:640px;margin:auto;color:var(--primary-text-color)";
-    if (!d.screens[d.me]) {
+    if (!d.screens[d.me] || d.accounts.length) {
       this.el("h2", "Your accounts", root);
       const servers = Object.entries(d.servers);
       if (!servers.length) this.el("p", "No sources are approved yet. An administrator adds them below.", root);
       for (const a of d.accounts) {
-        const p = this.el("p", `${a.username} on ${d.servers[a.server]?.name}${a.down ? " (not reachable)" : ""} `, root);
+        const p = this.el("p", `${a.username} on ${d.servers[a.server]?.name}${a.refused ? " (sign-in refused: add it again)" : a.down ? " (not reachable)" : ""} `, root);
         this.el("button", "Remove", p).onclick = () => this.act("account", { remove: a.id });
       }
-      if (servers.length) {
+      if (servers.length && !d.screens[d.me]) {
         this.el("p", "Only albums you made yourself are used. Your password is kept by Home Assistant, where its administrators can reach it.", root);
-        this.form(root, [["server", "Source", null, servers.map(([id, s]) => [id, `${s.name} (${s.url})`])], ["username", "User name"],
+        this.form(root, [["server", "Source", null, servers.map(([id, s]) => [id, `${s.name} (${s.url})${s.url.startsWith("http:") ? " - NOT ENCRYPTED" : s.verify_ssl ? "" : " - certificate NOT checked"}`])], ["username", "User name"],
           ["password", "Password", "password"], ["otp", "Two-factor code (if on)"]], "Add account", "account");
       }
     }
@@ -79,7 +82,7 @@ class MantelpiecePanel extends HTMLElement {
     if (!d.admin) return;
     this.el("h2", "Approved sources", root);
     this.el("p", "Synology servers people may sign in to. Use https; over http, passwords cross the network in the clear.", root);
-    for (const [id, s] of Object.entries(d.servers)) { const p = this.el("p", `${s.name}: ${s.url} `, root); this.el("button", "Remove (and its accounts)", p).onclick = () => this.act("server", { remove: id }); }
+    for (const [id, s] of Object.entries(d.servers)) { const p = this.el("p", `${s.name}: ${s.url}, accounts: ${s.count} `, root); this.el("button", "Remove (and its accounts)", p).onclick = () => this.act("server", { remove: id }); }
     this.form(root, [["name", "Name"], ["url", "Address, e.g. https://nas.local:5001"], ["verify_ssl", "Check the certificate", "checkbox"]], "Approve source", "server");
     this.el("h2", "Folders", root);
     this.el("p", "A folder inside a Home Assistant media folder. Mount network shares there.", root);

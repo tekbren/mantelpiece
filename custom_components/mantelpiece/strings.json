@@ -1,4 +1,4 @@
 { "config": { "step": { "user": { "title": "Photo sources",
     "description": "For Synology Photos, use a new account with no administrator rights that people share their albums with. Leave the address empty to use folders only.",
     "data": { "url": "Address, e.g. {example}", "username": "User name", "password": "Password", "otp": "Two-factor code (if on)", "verify_ssl": "Check the certificate" } } },
-  "error": { "cannot_connect": "Could not sign in to Synology." } } }
+  "error": { "cannot_connect": "Could not sign in to Synology.", "invalid_address": "Give an http or https address with no user name or password in it." } } }

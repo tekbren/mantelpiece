@@ -6,6 +6,7 @@
 |---|---|
 | Your account's user name, **password** and device token | Home Assistant's `.storage/mantelpiece`, **not encrypted** |
 | Approved servers, screens, albums, ticks | The same file |
+| The household screens account, if you set one up, with its password | `.storage/core.config_entries` |
 | For "no repeats": photo ids already shown | `.storage/mantelpiece_shown` |
 | Photos | Not stored; fetched as they are shown |
 
@@ -13,7 +14,12 @@ Anyone who administers your Home Assistant, or can read its files or backups, ca
 
 - Make a Synology account that only reads photos, without administrator rights, if you can.
 - Use `https`. Over `http` your password crosses the network in the clear.
+- With two-factor sign-in, the password and the "trusted device" token are stored together, so that file or a backup of it
+  gets past the second factor. To revoke the token, remove the trusted device in your Synology account.
 - Remove your account on the Mantelpiece page to delete the stored password. Change it on the NAS if you stop trusting the server.
+- Deleting a Home Assistant user, or removing the integration, deletes the stored passwords. Old backups still hold them.
+- Mantelpiece does not follow redirects and keeps no cookies. After five failed sign-ins a person waits 15 minutes; a
+  password the server refuses is not tried again until its owner adds the account again.
 
 ## Who can do what
 

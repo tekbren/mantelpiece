@@ -64,6 +64,30 @@ def source(key):
     return key.rsplit(":", 1)[0]
 
 
+def household(data, identity):
+    """identity says which NAS and account the household albums come from. Ticks do not carry over to another."""
+    if data.get("household") not in (None, identity):
+        data["albums"] = {k: v for k, v in data["albums"].items() if source(k) != "syn"}
+    data["household"] = identity
+
+
+def drop_user(data, user_id):
+    """Someone was deleted from Home Assistant: their password, albums and screen go with them."""
+    for account in [i for i, a in data["accounts"].items() if a["user"] == user_id]:
+        drop_account(data, account)
+    if user_id in data["screens"]:
+        set_screen(data, user_id, "", None, remove=True)
+    for album in data["albums"].values():
+        if album["owner"] == user_id:
+            album["owner"], album["screens"] = None, []
+
+
+def known_users(data):
+    """Everyone the stored data names as holding an account, a screen or an album."""
+    return ({a["user"] for a in data["accounts"].values()} | set(data["screens"])
+            | {a["owner"] for a in data["albums"].values() if a["owner"]})
+
+
 def server_address(url):
     """A tidy http(s) address with no sign-in, query or fragment in it, or None."""
     try:

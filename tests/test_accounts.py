@@ -9,7 +9,7 @@ from unittest.mock import MagicMock
 
 for name in ("voluptuous", "aiohttp", "homeassistant", "homeassistant.components", "homeassistant.components.http",
              "homeassistant.components.http.auth", "homeassistant.helpers", "homeassistant.helpers.aiohttp_client",
-             "homeassistant.helpers.storage", "homeassistant.config_entries"):
+             "homeassistant.helpers.storage", "homeassistant.config_entries", "homeassistant.auth"):
     sys.modules[name] = MagicMock()
 websocket_api = types.SimpleNamespace(websocket_command=lambda schema: lambda f: f, async_response=lambda f: f,
                                       require_admin=lambda f: f, async_register_command=None)
@@ -24,6 +24,7 @@ PASSWORD = "not-a-real-password"
 class Nas:
     """Stands in for a server: the user name decides what is there."""
     up = True
+    signed_out = 0
 
     def __init__(self, session, url, username, password, device_id=None):
         self.user, self.password, self.device_id = username, password, device_id
@@ -31,6 +32,9 @@ class Nas:
     async def login(self, otp=None):
         if self.password != PASSWORD:
             raise RuntimeError("wrong")
+
+    async def logout(self):
+        Nas.signed_out += 1
 
     async def own_albums(self):
         if not Nas.up:
@@ -57,17 +61,22 @@ class Connection:
 
 class Accounts(unittest.TestCase):
     def setUp(self):
-        m.Synology, Nas.up = Nas, True
+        m.Synology, m.new_session, Nas.up, Nas.signed_out = Nas, lambda hass, verify: None, True, 0
         entry = types.SimpleNamespace(data={"verify_ssl": True})
 
         async def users():
             return []
 
-        hass = types.SimpleNamespace(data={}, auth=types.SimpleNamespace(async_get_users=users))
+        hass = types.SimpleNamespace(data={}, auth=types.SimpleNamespace(async_get_users=users, async_get_user=self.find_user))
         self.hub = m.Hub(hass, entry)
-        self.hub.store = Store()
+        self.hub.store = self.hub.seen_store = Store()
         self.hass = hass
         hass.data[m.DOMAIN] = self.hub
+
+    deleted = ()
+
+    async def find_user(self, user):
+        return None if user in self.deleted else user
 
     def send(self, command, user, admin=False, **msg):
         connection = Connection(user, admin)
@@ -128,6 +137,145 @@ class Accounts(unittest.TestCase):
         self.join("alex")
         self.send(m.ws_server, "boss", True, remove=next(iter(self.hub.data["servers"])))
         self.assertEqual((self.hub.data["accounts"], self.hub.data["albums"]), ({}, {}))
+
+
+    def test_guessing_is_limited(self):
+        for _ in range(5):
+            self.assertEqual(self.join("alex", "wrong").error, "cannot_connect")
+        self.assertEqual(self.join("alex", "wrong").error, "too_many")
+        self.assertEqual(self.join("alex").error, "too_many")
+        self.assertIsNone(self.join("jo").error)
+
+    def test_a_deleted_user_takes_their_password_and_photos_along(self):
+        m.rules.set_screen(self.hub.data, "fridge", "Fridge", None)
+        self.join("alex")
+        self.send(m.ws_show, "alex", key=next(iter(self.hub.data["albums"])), screens=["fridge"])
+        asyncio.run(self.hub.forget_user("alex"))
+        self.assertEqual((self.hub.data["accounts"], self.hub.data["albums"]), ({}, {}))
+        self.assertNotIn(PASSWORD, str(self.hub.data))
+
+    def test_a_refused_password_is_not_tried_again(self):
+        self.join("alex")
+        ident = next(iter(self.hub.data["accounts"]))
+        calls = []
+
+        async def refuse(nas):
+            calls.append(1)
+            raise m.SignInRefused(400)
+
+        for _ in range(3):
+            with self.assertRaises(m.SignInRefused):
+                asyncio.run(self.hub.signed_in(ident, refuse))
+        self.assertEqual(len(calls), 1)
+        self.assertTrue(self.send(m.ws_get, "alex").result["accounts"][0]["refused"])
+        self.join("alex")
+        self.assertNotIn("refused", self.hub.data["accounts"][ident])
+
+    def test_someone_with_accounts_cannot_be_made_a_screen(self):
+        self.join("alex")
+        boss = Connection("boss", True)
+        asyncio.run(m.ws_screen(self.hass, boss, {"id": 1, "user": "alex", "name": "Alex", "owner": None, "remove": False}))
+        self.assertEqual(boss.error, "has_accounts")
+
+    def test_removing_your_account_signs_it_out(self):
+        self.join("alex")
+        self.send(m.ws_account, "alex", remove=next(iter(self.hub.data["accounts"])))
+        self.assertEqual((self.hub.data["accounts"], Nas.signed_out), ({}, 1))
+
+    def test_ticks_do_not_move_to_another_household_nas(self):
+        data = m.rules.empty()
+        data["albums"] = {"syn:7": {"owner": "alex", "screens": ["fridge"]}}
+        m.rules.household(data, "https://a|screens")
+        self.assertIn("syn:7", data["albums"])
+        m.rules.household(data, "https://b|screens")
+        self.assertEqual(data["albums"], {})
+
+    def test_screens_are_not_told_about_servers(self):
+        self.approve()
+        m.rules.set_screen(self.hub.data, "fridge", "Fridge", None)
+        m.rules.set_screen(self.hub.data, "bed", "Bed", "jo")
+        seen = self.send(m.ws_get, "fridge").result
+        self.assertEqual((seen["servers"], list(seen["screens"])), ({}, ["fridge"]))
+
+
+    def test_only_a_refused_sign_in_stops_an_account(self):
+        self.join("alex")
+        ident = next(iter(self.hub.data["accounts"]))
+
+        async def fails(nas):
+            raise importlib.import_module("mantelpiece.synology").SynologyError(404)
+
+        with self.assertRaises(Exception):
+            asyncio.run(self.hub.signed_in(ident, fails))
+        self.assertNotIn("refused", self.hub.data["accounts"][ident])
+
+    def test_nothing_is_written_after_unloading(self):
+        writes = []
+
+        class Counting(Store):
+            async def async_save(self, data):
+                writes.append(1)
+
+        self.hub.store = self.hub.seen_store = Counting()
+        asyncio.run(self.hub.close())
+        before = len(writes)
+        self.join("alex")
+        self.assertEqual(len(writes), before)
+
+    def test_asking_again_and_again_does_not_ask_the_servers_again(self):
+        self.join("alex")
+        asked = []
+
+        async def count():
+            asked.append(1)
+
+        self.hub._refresh = count
+        for _ in range(5):
+            self.send(m.ws_get, "alex")
+        self.assertEqual(asked, [])
+
+    def test_someone_deleted_while_signing_in_is_not_stored(self):
+        self.deleted = ("alex",)
+        self.assertEqual(self.join("alex").error, "unauthorized")
+        self.assertEqual(self.hub.data["accounts"], {})
+
+
+    def ticked_album(self):
+        m.rules.set_screen(self.hub.data, "fridge", "Fridge", None)
+        self.join("alex")
+        key = next(iter(self.hub.data["albums"]))
+        self.send(m.ws_show, "alex", key=key, screens=["fridge"])
+        return key
+
+    def test_many_requests_at_once_list_an_album_only_once(self):
+        self.ticked_album()
+        asked = []
+
+        async def listing(key):
+            asked.append(key)
+            await asyncio.sleep(0)
+            return [((1, "k"), 0)]
+
+        async def many():
+            self.hub._list = listing
+            await asyncio.gather(*(self.hub.next_photo("fridge") for _ in range(20)))
+
+        asyncio.run(many())
+        self.assertEqual(len(asked), 1)
+
+    def test_an_unreachable_server_is_asked_once_not_for_every_picture(self):
+        self.ticked_album()
+        asked = []
+
+        async def listing(key):
+            asked.append(key)
+            raise OSError
+
+        self.hub._list = listing
+        for _ in range(5):
+            found, offline, total = asyncio.run(self.hub.next_photo("fridge"))
+            self.assertEqual((found, offline, total), (None, 1, 1))
+        self.assertEqual(len(asked), 1)
 
 
 if __name__ == "__main__":

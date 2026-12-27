@@ -4,7 +4,7 @@ Family photos on the screens around your home, with Home Assistant. Each person 
 
 ![Tidy tiles on a portrait screen](docs/images/tidy.png)
 
-> **Early version (0.2).** The display, the sharing rules and the account handling have automated tests. **The Synology
+> **Early version (0.3).** The display, the sharing rules and the account handling have automated tests. **The Synology
 > connector has never run against a real NAS.** Expect problems, and please [report them](https://github.com/tekbren/mantelpiece/issues).
 
 ## What it does

@@ -1,17 +1,26 @@
 """Connector: albums that other people shared with one Synology "screens" account.
 
 Call shapes follow the MIT project eyalgal/album_slideshow. NOT YET RUN against a real DSM.
-The password goes in a POST body, never in the address.
+Everything goes in a POST body: no password, session or album pass-phrase is ever part of an address.
+The session given to Synology() must not keep cookies.
 """
 import json
 
 SESSION_GONE = {105, 106, 107, 119}
+REFUSED = {400, 401, 402, 403, 404, 406, 407, 408, 409, 410}     # the sign-in itself was turned down
+PICTURES = {"image/jpeg", "image/png", "image/webp", "image/gif"}
+MAX_PICTURE = 40 * 1024 * 1024
+MAX_ITEMS = 50000
 
 
 class SynologyError(Exception):
     def __init__(self, code):
         super().__init__(f"Synology error {code}")
         self.code = code
+
+
+class SignInRefused(SynologyError):
+    """The server turned the sign-in down. Only login() raises this: the same numbers mean other things elsewhere."""
 
 
 class Synology:
@@ -27,13 +36,30 @@ class Synology:
             form |= {"otp_code": otp, "enable_device_token": "yes"}
         elif self.device_id:
             form["device_id"] = self.device_id
-        async with self._http.post(self._url, data=form) as r:
-            body = await r.json(content_type=None)
+        body = await self._json(form)
         if not body.get("success"):
-            raise SynologyError(body.get("error", {}).get("code"))
+            code = body.get("error", {}).get("code")
+            raise (SignInRefused if code in REFUSED else SynologyError)(code)
         data = body["data"]
         self._sid, self._token = data["sid"], data.get("synotoken") or data.get("syno_token")
         self.device_id = data.get("device_id") or data.get("did") or self.device_id
+
+    async def _post(self, form, **more):
+        # no redirects: a redirect would send the password or session somewhere nobody approved
+        response = await self._http.post(self._url, data=form, allow_redirects=False, **more)
+        if 300 <= response.status < 400:
+            response.release()
+            raise SynologyError("redirect")
+        return response
+
+    async def _json(self, form, **more):
+        async with await self._post(form, **more) as r:
+            return await r.json(content_type=None)
+
+    async def logout(self):
+        if self._sid:
+            await self._json({"api": "SYNO.API.Auth", "version": "7", "method": "logout"}, headers=self._headers())
+            self._sid = self._token = None
 
     def _headers(self):
         return {"Cookie": f"id={self._sid}"} | ({"X-SYNO-TOKEN": self._token} if self._token else {})
@@ -41,8 +67,7 @@ class Synology:
     async def _call(self, params, retry=True):
         if not self._sid:
             await self.login()
-        async with self._http.get(self._url, params=params, headers=self._headers()) as r:
-            body = await r.json(content_type=None)
+        body = await self._json(params, headers=self._headers())
         if body.get("success"):
             return body["data"]
         code = body.get("error", {}).get("code")
@@ -56,7 +81,7 @@ class Synology:
         while True:
             page = (await self._call(params | {"offset": str(len(out)), "limit": str(limit)})).get("list", [])
             out += page
-            if len(page) < limit:
+            if len(page) < limit or len(out) >= MAX_ITEMS:
                 return out
 
     async def albums(self):
@@ -84,13 +109,20 @@ class Synology:
 
     async def image(self, passphrase, photo):
         unit, key = photo
+        if not self._sid:
+            await self.login()
         params = {"api": "SYNO.Foto.Thumbnail", "version": "2", "method": "get", "id": str(unit),
                   "cache_key": json.dumps(str(key)), "type": json.dumps("unit"), "size": json.dumps("xl")}
         if passphrase:
             params["passphrase"] = passphrase
-        async with self._http.get(self._url, params=params, headers=self._headers()) as r:
-            kind = r.headers.get("Content-Type", "")
-            if r.status != 200 or not kind.startswith("image/"):
+        async with await self._post(params, headers=self._headers()) as r:
+            kind = r.headers.get("Content-Type", "").split(";")[0].strip().lower()
+            if r.status != 200 or kind not in PICTURES:
                 self._sid = None
                 raise SynologyError(r.status)
-            return await r.read(), kind
+            body = bytearray()
+            async for chunk in r.content.iter_chunked(65536):
+                body += chunk
+                if len(body) > MAX_PICTURE:
+                    raise SynologyError("too large")
+            return bytes(body), kind

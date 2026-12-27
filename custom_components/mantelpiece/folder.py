@@ -16,7 +16,8 @@ def inside(path, roots):
 
 def photos(folder):
     """[(path, modified_time)]. Hidden and NAS thumbnail folders are skipped; links that leave the folder are ignored."""
-    if not os.path.isdir(folder):
+    # the stored path is a real one; if it has since become a link, it may lead anywhere
+    if not os.path.isdir(folder) or os.path.realpath(folder) != folder:
         raise FileNotFoundError(folder)
     out = []
     for top, dirs, files in os.walk(folder):
@@ -32,7 +33,7 @@ def photos(folder):
 
 def read(path, folder):
     real = inside(path, [folder])
-    if not real:
+    if not real or os.path.realpath(folder) != folder:
         raise PermissionError(path)
     with open(real, "rb") as f:
         return f.read(), KINDS[os.path.splitext(real)[1].lower()]

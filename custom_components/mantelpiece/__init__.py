@@ -10,20 +10,24 @@ from pathlib import Path
 
 import voluptuous as vol
 from aiohttp import web
+from homeassistant.auth import EVENT_USER_REMOVED
 from homeassistant.components import frontend, panel_custom, websocket_api
 from homeassistant.components.http import KEY_HASS, HomeAssistantView, StaticPathConfig
 from homeassistant.components.http.auth import async_sign_path
-from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.storage import Store
 
 from . import folder, picking, rules
-from .synology import Synology
+from .limit import Limit
+from .session import new_session
+from .synology import SignInRefused, Synology
 
 DOMAIN = "mantelpiece"
 _LOGGER = logging.getLogger(__name__)
 LIST_AGE = 600      # seconds a list of photo names is kept in memory; pictures themselves are never kept
 LINK_AGE = 60
 SOURCE_WAIT = 30      # seconds; one unreachable server must not hold up every screen
+LIST_WAIT = 180       # seconds to list the photos of one large album
+MIN_GAP = 30          # seconds; opening the page cannot make Home Assistant ask the servers more often than this
 
 
 class Hub:
@@ -32,41 +36,94 @@ class Hub:
 
     def __init__(self, hass, entry):
         d = entry.data
-        self.hass = hass
-        self.nas = Synology(async_get_clientsession(hass, d["verify_ssl"]), d["url"], d["username"], d["password"], d.get("device_id")) if d.get("url") else None
+        self.hass, self.sessions = hass, {}
+        self.nas = Synology(self.session(d["verify_ssl"]), d["url"], d["username"], d["password"], d.get("device_id")) if d.get("url") else None
+        self.identity = f"{d['url']}|{d['username']}" if d.get("url") else ""
+        self.refused = False     # the household account's sign-in was turned down
         self.store = Store(hass, 1, DOMAIN, private=True)
         self.seen_store = Store(hass, 1, f"{DOMAIN}_shown", private=True)     # photo ids only, for "no repeats"
         self.data, self.seen, self.lists, self.links, self.last = rules.empty(), {}, {}, {}, {}
         self.synced, self.down, self.clients = 0, set(), {}
+        self.closed = False
+        self.listing = {}
+        self.limit, self.lock = Limit(), None     # the lock is made on first use, inside the event loop
+
+    def session(self, verify_ssl):
+        if verify_ssl not in self.sessions:
+            self.sessions[verify_ssl] = new_session(self.hass, verify_ssl)
+        return self.sessions[verify_ssl]
 
     async def load(self):
         self.data = await self.store.async_load() or rules.empty()
         for part, value in rules.empty().items():
             self.data.setdefault(part, value)
         self.seen = {k: set(v) for k, v in (await self.seen_store.async_load() or {}).items()}
+        rules.household(self.data, self.identity)
+        # people deleted while Mantelpiece was not running
+        present = {u.id for u in await self.hass.auth.async_get_users()}
+        for gone in rules.known_users(self.data) - present:
+            rules.drop_user(self.data, gone)
+        await self.save()
+
+    async def forget_user(self, user_id):
+        for ident, account in self.data["accounts"].items():
+            if account["user"] == user_id:
+                self.clients.pop(ident, None)
+        rules.drop_user(self.data, user_id)
+        self.lists = {}
+        await self.save()
 
     async def save(self):
+        if not self.closed:
+            await self.store.async_save(self.data)
+
+    def shown(self):
+        return {k: sorted(v) for k, v in self.seen.items()}
+
+    async def close(self):
+        """Write once more (which also cancels a delayed write), then never again."""
+        self.closed = True
         await self.store.async_save(self.data)
+        await self.seen_store.async_save(self.shown())
 
     def client(self, ident):
         if ident not in self.clients:
             account = self.data["accounts"][ident]
             server = self.data["servers"][account["server"]]
-            self.clients[ident] = Synology(async_get_clientsession(self.hass, server["verify_ssl"]), server["url"],
+            self.clients[ident] = Synology(self.session(server["verify_ssl"]), server["url"],
                                            account["username"], account["password"], account.get("device_id"))
         return self.clients[ident]
 
     def known(self, prefix):
         return {k: v for k, v in self.data["albums"].items() if rules.source(k) == prefix}
 
-    async def refresh(self, force=False):
-        if not force and time.monotonic() - self.synced <= LIST_AGE:
-            return
+    async def signed_in(self, ident, call, wait=SOURCE_WAIT):
+        """Run one request for an account. After a refused sign-in it is left alone until its owner signs in again."""
+        account = self.data["accounts"][ident] if ident else None
+        if (account.get("refused") if account else self.refused):
+            raise SignInRefused("refused")
+        try:
+            return await asyncio.wait_for(call(self.client(ident) if ident else self.nas), wait)
+        except SignInRefused:     # retrying a bad password gets Home Assistant blocked by the NAS
+            if account:
+                account["refused"] = True
+                await self.save()
+            else:
+                self.refused = True
+            raise
+
+    async def refresh(self, force=False, max_age=LIST_AGE):
+        self.lock = self.lock or asyncio.Lock()
+        async with self.lock:
+            if force or time.monotonic() - self.synced > max_age:
+                await self._refresh()
+
+    async def _refresh(self):
         found = {f"dir:{i}": {"name": f["name"], "folder": f["path"]} for i, f in self.data["folders"].items()}
         self.down = set()
         if self.nas:
             try:
-                found |= {f"syn:{k}": v for k, v in (await asyncio.wait_for(self.nas.albums(), SOURCE_WAIT)).items()}
+                found |= {f"syn:{k}": v for k, v in (await self.signed_in(None, lambda nas: nas.albums())).items()}
             except Exception:  # noqa: BLE001 - keep what we knew, so an outage never wipes anyone's choices
                 _LOGGER.debug("Synology not reachable", exc_info=True)
                 self.down.add("syn")
@@ -74,7 +131,7 @@ class Hub:
         for ident, account in list(self.data["accounts"].items()):
             prefix = f"acc:{ident}"
             try:
-                albums = await asyncio.wait_for(self.client(ident).own_albums(), SOURCE_WAIT)
+                albums = await self.signed_in(ident, lambda nas: nas.own_albums())
                 found |= {f"{prefix}:{k}": {**v, "fixed": account["user"]} for k, v in albums.items()}
             except Exception:  # noqa: BLE001
                 _LOGGER.debug("Account %s not reachable", ident, exc_info=True)
@@ -92,8 +149,8 @@ class Hub:
         if key.startswith("dir:"):
             return await self.hass.async_add_executor_job(folder.photos, album["folder"])
         if key.startswith("acc:"):
-            return await self.client(key.split(":")[1]).photos(album_id=album["album_id"])
-        return await self.nas.photos(album["passphrase"])
+            return await self.signed_in(key.split(":")[1], lambda nas: nas.photos(album_id=album["album_id"]), LIST_WAIT)
+        return await self.signed_in(None, lambda nas: nas.photos(album["passphrase"]), LIST_WAIT)
 
     async def next_photo(self, screen_id):
         """(found or None, sources offline, sources in all) for one screen."""
@@ -101,17 +158,22 @@ class Hub:
         keys = rules.visible(self.data, screen_id)
         refs, items, offline = {}, [], 0
         for key in keys:
-            try:
-                if key not in self.lists:
-                    self.lists[key] = await self._list(key)
-            except Exception:  # noqa: BLE001
-                _LOGGER.debug("Source %s not reachable", key, exc_info=True)
+            found = None
+            if rules.source(key) not in self.down:
+                async with self.listing.setdefault(key, asyncio.Lock()):
+                    if key not in self.lists and rules.source(key) not in self.down:
+                        try:
+                            found = await self._list(key)
+                        except Exception as err:  # noqa: BLE001
+                            _LOGGER.debug("Source %s not reachable", key, exc_info=True)
+                            if isinstance(err, (asyncio.TimeoutError, OSError)) and not key.startswith("dir:"):
+                                self.down.add(rules.source(key))
+                        self.lists[key] = found     # None: failed, not asked again before the next refresh
+                    found = self.lists.get(key)
+            if found is None:
                 offline += 1
                 continue
-            if rules.source(key) in self.down:
-                offline += 1
-                continue
-            for ref, taken in self.lists[key]:
+            for ref, taken in found:
                 ident = f"{key}|{ref if key.startswith('dir:') else ref[0]}"
                 refs[ident] = (key, ref, taken)
                 items.append((ident, taken, key))
@@ -123,7 +185,8 @@ class Hub:
         self.last[screen_id] = (refs[ident][2], ident)
         if seen_now != seen:
             self.seen[screen_id] = seen_now
-            self.seen_store.async_delay_save(lambda: {k: sorted(v) for k, v in self.seen.items()}, 60)
+            if not self.closed:
+                self.seen_store.async_delay_save(self.shown, 60)
         return refs[ident][:2], offline, len(keys)
 
     async def image(self, key, ref):
@@ -131,8 +194,8 @@ class Hub:
         if key.startswith("dir:"):
             return await self.hass.async_add_executor_job(folder.read, ref, album["folder"])
         if key.startswith("acc:"):
-            return await self.client(key.split(":")[1]).image(None, ref)
-        return await self.nas.image(album["passphrase"], ref)
+            return await self.signed_in(key.split(":")[1], lambda nas: nas.image(None, ref))
+        return await self.signed_in(None, lambda nas: nas.image(album["passphrase"], ref))
 
 
 class PhotoView(HomeAssistantView):
@@ -145,8 +208,13 @@ class PhotoView(HomeAssistantView):
         # same user, still in date, and still allowed: unticking takes effect at once
         if not link or link[0] != request["hass_user"].id or link[3] < time.monotonic() or not rules.allowed(hub.data, link[0], link[1]):
             return web.Response(status=404)
-        body, kind = await hub.image(link[1], link[2])
-        return web.Response(body=body, content_type=kind, headers={"Cache-Control": "no-store"})
+        try:
+            body, kind = await hub.image(link[1], link[2])
+        except Exception:  # noqa: BLE001 - the screen just moves on to another picture
+            _LOGGER.debug("Picture not available", exc_info=True)
+            return web.Response(status=404)
+        return web.Response(body=body, content_type=kind, headers={
+            "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "sandbox; default-src 'none'"})
 
 
 @websocket_api.websocket_command({vol.Required("type"): "mantelpiece/next"})
@@ -168,14 +236,19 @@ async def ws_next(hass, connection, msg):
 @websocket_api.async_response
 async def ws_get(hass, connection, msg):
     hub, me = hass.data[DOMAIN], connection.user
-    await hub.refresh(force=True)
+    await hub.refresh(max_age=MIN_GAP)
     albums = [{"key": k, "name": a["name"], "owner": a["owner"], "screens": a["screens"], "personal": bool(a.get("fixed"))}     # never the passphrase
               for k, a in hub.data["albums"].items() if a["owner"] == me.id or (me.is_admin and not a.get("fixed"))]
-    servers = {i: {"name": s["name"], "url": s["url"]} for i, s in hub.data["servers"].items()}
-    accounts = [{"id": i, "server": a["server"], "username": a["username"], "down": f"acc:{i}" in hub.down}     # never the password
+    screens = {i: s for i, s in hub.data["screens"].items() if me.is_admin or s["owner"] in (None, me.id)}
+    servers = {} if me.id in hub.data["screens"] else {
+        i: {"name": s["name"], "url": s["url"], "verify_ssl": s["verify_ssl"],
+            **({"count": sum(a["server"] == i for a in hub.data["accounts"].values())} if me.is_admin else {})}
+        for i, s in hub.data["servers"].items()}
+    accounts = [{"id": i, "server": a["server"], "username": a["username"], "down": f"acc:{i}" in hub.down,
+                 "refused": bool(a.get("refused"))}     # never the password
                 for i, a in hub.data["accounts"].items() if a["user"] == me.id]
     users = [{"id": u.id, "name": u.name} for u in await hass.auth.async_get_users() if not u.system_generated] if me.is_admin else []
-    connection.send_result(msg["id"], {"me": me.id, "admin": me.is_admin, "screens": hub.data["screens"], "albums": albums, "users": users,
+    connection.send_result(msg["id"], {"me": me.id, "admin": me.is_admin, "screens": screens, "albums": albums, "users": users,
                                        "servers": servers, "accounts": accounts,
                                        "folders": hub.data["folders"] if me.is_admin else {}})
 
@@ -241,6 +314,8 @@ async def ws_owner(hass, connection, msg):
 @websocket_api.async_response
 async def ws_screen(hass, connection, msg):
     hub = hass.data[DOMAIN]
+    if not msg["remove"] and any(a["user"] == msg["user"] for a in hub.data["accounts"].values()):
+        return connection.send_error(msg["id"], "has_accounts", "This person has their own accounts. A screen cannot have any: they remove them first.")
     rules.set_screen(hub.data, msg["user"], msg["name"], msg["owner"], msg["remove"])
     await hub.save()
     connection.send_result(msg["id"])
@@ -275,19 +350,33 @@ async def ws_account(hass, connection, msg):
     if ident := msg.get("remove"):
         if hub.data["accounts"].get(ident, {}).get("user") != me.id:
             return connection.send_error(msg["id"], "unauthorized", "not your account")
+        client = hub.clients.pop(ident, None)
         rules.drop_account(hub.data, ident)
-        hub.clients.pop(ident, None)
+        if client:
+            await _sign_out(client)
     else:
         server = hub.data["servers"].get(msg.get("server"))
         if me.id in hub.data["screens"]:
             return connection.send_error(msg["id"], "unauthorized", "A screen cannot have accounts. Sign in as yourself.")
         if not server or not msg.get("username") or not msg.get("password"):
             return connection.send_error(msg["id"], "invalid_account", "Choose a source and give a user name and password")
-        client = Synology(async_get_clientsession(hass, server["verify_ssl"]), server["url"], msg["username"], msg["password"])
+        if not hub.limit.start(me.id, msg["server"]):
+            return connection.send_error(msg["id"], "too_many", "Too many tries. Wait 15 minutes.")
+        client = Synology(hub.session(server["verify_ssl"]), server["url"], msg["username"], msg["password"])
+        ok = False
         try:
             await asyncio.wait_for(client.login(msg.get("otp") or None), SOURCE_WAIT)
+            ok = True
         except Exception:  # noqa: BLE001 - the reason could echo what was typed
+            _LOGGER.warning("A sign-in to an approved source failed for Home Assistant user %s", me.id)
             return connection.send_error(msg["id"], "cannot_connect", "Could not sign in. Check the user name, password and two-factor code.")
+        finally:
+            hub.limit.finish(me.id, msg["server"], ok)
+        # things may have changed while the server was answering
+        if not await hass.auth.async_get_user(me.id):
+            return connection.send_error(msg["id"], "unauthorized", "no such user")
+        if hass.data.get(DOMAIN) is not hub or msg["server"] not in hub.data["servers"] or me.id in hub.data["screens"]:
+            return connection.send_error(msg["id"], "invalid_account", "That source is no longer available")
         same = [i for i, a in hub.data["accounts"].items() if (a["user"], a["server"], a["username"]) == (me.id, msg["server"], msg["username"])]
         ident = same[0] if same else uuid.uuid4().hex[:8]     # signing in again keeps the albums' ticks
         hub.data["accounts"][ident] = {"user": me.id, "server": msg["server"], "username": msg["username"],
@@ -298,11 +387,23 @@ async def ws_account(hass, connection, msg):
     connection.send_result(msg["id"])
 
 
+async def _sign_out(client):
+    try:
+        await asyncio.wait_for(client.logout(), SOURCE_WAIT)
+    except Exception:  # noqa: BLE001 - the stored password is deleted either way
+        _LOGGER.debug("Sign-out failed", exc_info=True)
+
+
 async def async_setup_entry(hass, entry):
     first = f"{DOMAIN}_registered" not in hass.data
     hub = Hub(hass, entry)
     await hub.load()
     hass.data[DOMAIN] = hub
+
+    async def user_removed(event):
+        await hub.forget_user(event.data["user_id"])
+
+    entry.async_on_unload(hass.bus.async_listen(EVENT_USER_REMOVED, user_removed))
     if first:
         hass.data[f"{DOMAIN}_registered"] = True
         await hass.http.async_register_static_paths([StaticPathConfig("/mantelpiece_static", str(Path(__file__).parent / "www"), False)])
@@ -311,12 +412,19 @@ async def async_setup_entry(hass, entry):
         for command in (ws_next, ws_get, ws_show, ws_owner, ws_screen, ws_folder, ws_play, ws_server, ws_account):
             websocket_api.async_register_command(hass, command)
     await panel_custom.async_register_panel(hass, webcomponent_name="mantelpiece-panel", frontend_url_path="mantelpiece",
-                                            module_url="/mantelpiece_static/panel.js?v=2", sidebar_title="Mantelpiece",
+                                            module_url="/mantelpiece_static/panel.js?v=3", sidebar_title="Mantelpiece",
                                             sidebar_icon="mdi:image-multiple", require_admin=False, config={})
     return True
 
 
 async def async_unload_entry(hass, entry):
     frontend.async_remove_panel(hass, "mantelpiece")
-    hass.data.pop(DOMAIN, None)
+    if hub := hass.data.pop(DOMAIN, None):
+        await hub.close()
     return True
+
+
+async def async_remove_entry(hass, entry):
+    """Uninstalling deletes every stored password, tick and history."""
+    for name in (DOMAIN, f"{DOMAIN}_shown"):
+        await Store(hass, 1, name, private=True).async_remove()

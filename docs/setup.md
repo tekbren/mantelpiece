@@ -28,6 +28,9 @@ holds only pictures you are happy to show. Then, under **Whose album is whose**,
 When adding the integration, you can give one Synology account **without administrator rights** that people share albums
 with. Those albums appear under **Whose album is whose** and show nowhere until you give each one an owner.
 
+To change that account or its password, remove the integration and add it again. **This also deletes everyone's own
+accounts, ticks and approved sources.**
+
 ## 2. Each person
 
 1. Sign in to Home Assistant as yourself and open **Mantelpiece**.
