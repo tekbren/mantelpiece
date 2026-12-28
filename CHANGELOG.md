@@ -1,5 +1,9 @@
 # Changes
 
+## 0.6.2
+
+- A display not set up before starts with the clock and weather on in its settings form, so saving it does not turn them off.
+
 ## 0.6.1
 
 - Fixes a wording check in 0.6.0; use this one.

@@ -11,7 +11,7 @@ from . import picking, rules
 
 DOMAIN = "mantelpiece"
 DEFAULTS = {"ocd": False, "shape": "portrait", "size": "hd", "every": 5, "fade": 2, "hold": 14, "crop": 100, "columns": 0, "rows": 0,
-            "gap": 6, "max": 0, "mess": 50, "min_size": 40, "max_size": 70, "show_clock": False, "show_weather": False}
+            "gap": 6, "max": 0, "mess": 50, "min_size": 40, "max_size": 70, "show_clock": True, "show_weather": True}
 EVERYONE = "everyone"
 
 
