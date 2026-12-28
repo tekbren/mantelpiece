@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import vm from "node:vm";
 let Card;
 vm.runInNewContext(readFileSync(new URL("../custom_components/mantelpiece/www/mantelpiece-card.js", import.meta.url), "utf8"), { HTMLElement: class {}, customElements: { define: (_, c) => { Card = c; } }, Date, Math });
-const { place, grid, layout, choose, SOURCES } = Card;
+const { place, grid, layout, choose, clip, SOURCES } = Card;
 
 test("with no mess a photo stays on the screen and avoids the others", () => {
   for (let i = 0; i < 200; i++) { const p = place(540, 960, 300, 225, [], 0); assert.ok(p.x >= 0 && p.y >= 0 && p.x + p.w <= 540 && p.y + p.h <= 960); assert.equal(Math.abs(p.tilt), 0); }
@@ -49,4 +49,14 @@ test("camera: fresh address each time, offline when the entity is missing", asyn
 test("media folder: images only, resolved by Home Assistant", async () => {
   const hass = () => ({ callWS: async (m) => m.type.endsWith("browse_media") ? { children: [{ can_play: true, media_content_type: "video/mp4", media_content_id: "v" }, { can_play: true, media_content_type: "image/jpeg", media_content_id: "p" }] } : { url: "/r/" + m.media_content_id } });
   assert.equal(await (await SOURCES.media(hass, { folder: "media-source://x" }))(), "/r/p");
+});
+test("a picture is cut no more than allowed", () => {
+  const box = { x: 10, y: 20, w: 200, h: 200 }, lost = (b, a) => 1 - Math.min(b.w / b.h / a, a / (b.w / b.h));
+  assert.deepEqual({ ...clip(box, 1.5, 100) }, box);
+  for (const aspect of [0.5, 0.75, 1, 1.5, 3]) for (const crop of [0, 10, 25, 60]) {
+    const got = clip(box, aspect, crop);
+    assert.ok(lost(got, aspect) <= crop / 100 + 1e-9);
+    assert.ok(got.x >= box.x && got.y >= box.y && got.x + got.w <= box.x + box.w + 1e-9 && got.y + got.h <= box.y + box.h + 1e-9);
+  }
+  assert.deepEqual({ ...clip(box, 2, 0) }, { x: 10, y: 70, w: 200, h: 100 });
 });

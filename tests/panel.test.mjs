@@ -118,20 +118,20 @@ test("a screen's own user gets no sign-in form and no other areas", async () => 
   const p = await open(person({ me: "f", servers: {} }));
   assert.match(p.text(), /This user is a screen/); assert.deepEqual(p.tabs(), ["My albums"]); assert.equal(p.find("b:Connect your photos"), undefined);
 });
-test("administrator: servers, folders, screens and owners, asking before anything is lost", async () => {
+test("administrator: servers, folders and owners, asking before anything is lost", async () => {
   const p = await open(admin());
   await p.press("t:setup");
   assert.match(p.text(), /Not encrypted/);
   await p.press("b:Add a server"); p.find("server:name").value = "New"; p.find("server:url").value = "https://b"; p.find("server:verify_ssl").checked = false; await p.submit("server:url");
   await p.press("b:Add a folder"); p.find("folder:path").value = "/media/x"; await p.submit("folder:path");
-  await p.set("u:p", true);
-  answers.push(true, true, true, true, true); asked.length = 0;
+  assert.match(p.text(), /Devices & services > Mantelpiece > Configure/);
+  assert.equal(p.find("u:p"), undefined);      // displays are set up in Home Assistant's own settings
+  answers.push(true, true, true); asked.length = 0;
   await p.press("b:Remove server NAS"); await p.press("b:Remove folder Holidays");
-  await p.set("p:f", "p"); await p.set("w:dir:d1", "boss"); await p.set("u:f", false);
-  assert.equal(asked.length, 5); assert.match(asked[0], /2 accounts/);
-  assert.deepEqual(p.calls, [["server", { name: "New", url: "https://b", verify_ssl: false }], ["folder", { path: "/media/x", name: "" }], ["screen", { user: "p", name: "Pat" }],
-    ["server", { remove: "s1" }], ["folder", { remove: "d1" }], ["screen", { user: "f", name: "Fridge", owner: "p" }], ["owner", { key: "dir:d1", owner: "boss" }], ["screen", { user: "f", remove: true }]]);
-  answers.push(false); await p.set("u:f", false); assert.equal(p.find("u:f").checked, true); assert.equal(p.calls.length, 8);
+  await p.set("w:dir:d1", "boss");
+  assert.equal(asked.length, 3); assert.match(asked[0], /2 accounts/);
+  assert.deepEqual(p.calls, [["server", { name: "New", url: "https://b", verify_ssl: false }], ["folder", { path: "/media/x", name: "" }],
+    ["server", { remove: "s1" }], ["folder", { remove: "d1" }], ["owner", { key: "dir:d1", owner: "boss" }]]);
 });
 test("an administrator's half-typed form survives other changes on the page", async () => {
   const p = await open(admin());

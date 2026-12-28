@@ -42,6 +42,29 @@ def set_screen(data, screen_id, name, owner, remove=False):
             album["screens"].remove(screen_id)
 
 
+# how a display draws, set by an administrator. Only what has been set is kept, so the card's own settings still apply to the rest.
+LOOK_CHOICES = {"shape": ("portrait", "landscape", "square", "circle"), "size": ("tiny", "small", "hd", "4k")}
+LOOK_NUMBERS = {"every": (2, 3600), "fade": (0, 20), "hold": (3, 3600), "max": (0, 12), "min_size": (10, 100), "max_size": (10, 100),
+                "mess": (0, 100), "columns": (0, 3), "rows": (0, 3), "gap": (0, 40), "crop": (0, 100)}
+LOOK_SWITCHES = ("ocd", "show_clock", "show_weather")
+
+
+def look(settings):
+    """The settings the card may be given, each checked and held to its limits."""
+    out = {k: settings[k] for k, allowed_values in LOOK_CHOICES.items() if settings.get(k) in allowed_values}
+    for key, (low, high) in LOOK_NUMBERS.items():
+        value = settings.get(key)
+        if isinstance(value, (int, float)) and value == value:
+            out[key] = int(min(high, max(low, value)))
+    out |= {k: bool(settings[k]) for k in LOOK_SWITCHES if k in settings}
+    entity = settings.get("weather_entity")
+    if isinstance(entity, str) and entity.startswith("weather."):
+        out["weather_entity"] = entity
+    if out.get("min_size", 0) > out.get("max_size", 100):
+        out["min_size"] = out["max_size"]
+    return out
+
+
 def set_owner(data, key, owner):
     album = data["albums"][key]
     if album.get("fixed"):

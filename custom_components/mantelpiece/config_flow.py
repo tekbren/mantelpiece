@@ -1,7 +1,9 @@
 import voluptuous as vol
 from homeassistant import config_entries
+from homeassistant.core import callback
 
 from . import rules
+from .options import MantelpieceOptions
 from .session import new_session
 from .synology import Synology
 
@@ -12,6 +14,11 @@ SCHEMA = vol.Schema({vol.Optional("url", default=""): str, vol.Optional("usernam
 
 class MantelpieceFlow(config_entries.ConfigFlow, domain="mantelpiece"):
     VERSION = 1
+
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry):
+        return MantelpieceOptions()
 
     async def async_step_user(self, user_input=None):
         errors = {}

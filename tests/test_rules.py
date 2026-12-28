@@ -58,5 +58,18 @@ class Rules(unittest.TestCase):
         self.assertNotIn("2", d["albums"])
 
 
+class Look(unittest.TestCase):
+    def test_only_known_settings_within_their_limits(self):
+        got = rules.look({"shape": "circle", "size": "huge", "every": 0, "crop": 250, "columns": 2.7, "ocd": 0,
+                          "weather_entity": "light.x", "min_size": 90, "max_size": 50, "url": "x", "gap": float("nan")})
+        self.assertEqual(got, {"shape": "circle", "every": 2, "crop": 100, "columns": 2, "ocd": False, "min_size": 50, "max_size": 50})
+
+    def test_look_survives_a_change_of_owner(self):
+        data = rules.empty()
+        rules.set_screen(data, "s", "Fridge", None)
+        data["screens"]["s"]["look"] = {"crop": 0}
+        rules.set_screen(data, "s", "Kitchen", "u")
+        self.assertEqual(data["screens"]["s"], {"name": "Kitchen", "owner": "u", "look": {"crop": 0}})
+
 if __name__ == "__main__":
     unittest.main()

@@ -6,12 +6,9 @@ Words used here: a **screen** is a Home Assistant user that a display signs in a
 
 1. Install and add the integration (see the [README](../README.md#install)).
 2. Make a Home Assistant user **without administrator rights** for each display, for example "Fridge", and sign the display in as it.
-3. Open **Mantelpiece** in the sidebar and tap **Set up**. Only administrators see it. Work down its three steps.
-4. **Choose the screens:** turn on each display's user. Leave it on "Everyone's", or pick the one person whose photos it may show.
-5. **Allow places photos come from:** add at least one of the kinds below.
-6. **Say whose each shared album is:** only needed for folders and a household account.
-
-![The Set up area, which only administrators see](images/page-admin.png)
+3. **Add each display:** Settings > Devices & services > Mantelpiece > **Configure** > Add a display. Pick its user, then set how it looks and plays.
+4. **Allow places photos come from:** add at least one of the kinds below, on the **Set up** page of Mantelpiece in the sidebar (only administrators see it). Photo servers can also be added under Configure.
+5. **Say whose each shared album is:** on the same page. Only needed for folders and a household account.
 
 ### A Synology server
 
@@ -45,10 +42,14 @@ accounts, ticks and approved sources.**
 Only albums you made yourself are listed; albums other people shared with you are left out. Changes save by themselves.
 
 **Shared Space.** If your photos are in Synology Photos' Shared Space, open **Connections** and set **Photos from** to **Shared Space** for that account. You then get one source, called Shared Space, holding every photo the account is allowed to see there. Limit what the account can see in Synology Photos. Switching forgets the screen choices made for that account's albums.
-Under **Screens** you can see what you are showing where, and choose the play order for a screen of your own.
+Under **Screens** you can see what you are showing where. The person a display belongs to can choose its play order there.
 
 Google Drive, OneDrive and signing in to a network share with your own password are on the **Connections** page as "Not
 available yet".
+
+## Display settings
+
+Administrators set up each display under **Settings > Devices & services > Mantelpiece > Configure**. What is set there wins over the options on the dashboard card below, and reaches the display with its next photo. **How much of a photo may be cut off** runs from 100% (fill the frame) to 0% (show the whole photo).
 
 ## 3. Put it on a screen
 

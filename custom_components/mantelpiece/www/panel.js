@@ -389,7 +389,8 @@ class MantelpiecePanel extends HTMLElement {
         const mine = d.albums.filter((a) => a.owner === d.me && a.screens.includes(id)).map((a) => a.name);
         this.el("p", mine.length ? `Your albums here: ${mine.join(", ")}` : "None of your albums show here.", card);
       }
-      if (!d.admin && s.owner !== d.me) continue;
+      if (d.admin) { this.displays(card); continue; }
+      if (s.owner !== d.me) continue;
       const play = { order: "random", weight: "newest", no_repeat: false, ...s.play };
       const save = (more) => this.act("play", { user: id, ...play, ...more }, { apply: () => { s.play = { ...play, ...more }; }, done: `Saved for ${s.name}` });
       this.choose(`o:${id}`, "Which photo comes next?", ORDERS, play.order, card, (order) => save({ order }));
@@ -399,27 +400,21 @@ class MantelpiecePanel extends HTMLElement {
   }
 
   /* --- administrators --- */
+  /* Displays are set up in Home Assistant's own settings, under the integration's Configure button. */
+  displays(parent) {
+    this.el("p", "Add displays and set how each one looks and plays under Settings > Devices & services > Mantelpiece > Configure.", parent, { class: "dim" });
+    this.button("Open display settings", this.el("div", null, parent, { class: "buttons" }), () => {
+      history.pushState(null, "", "/config/integrations/integration/mantelpiece");
+      window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
+    });
+  }
   setup(d, page, screen) {
     const screens = Object.keys(d.screens).length, shared = d.albums.filter((a) => !a.personal), orphans = shared.filter((a) => !a.owner).length;
     const kinds = KINDS.filter((k) => k.admin).map((k) => [k, k.ready(d)]), ready = kinds.filter(([, n]) => n);
     this.el("p", "Only administrators see this page. Work down the steps, and come back whenever something changes.", page, { class: "dim" });
 
-    let box = this.fold("setup:screens", "Choose the screens", screens ? plural(screens, "screen") : "Which displays show photos", !screens, page, ["1", screens > 0]);
-    this.el("p", "Each display signs in as its own Home Assistant user. Make one without administrator rights under Settings > People, then turn it on here.", box, { class: "dim" });
-    const people = [["", "Everyone's"], ...d.users.map((u) => [u.id, `Only ${u.name || "unnamed user"}'s`])];
-    for (const u of [...d.users].sort((a, b) => !!d.screens[b.id] - !!d.screens[a.id] || (a.name || "").localeCompare(b.name || ""))) {
-      const s = d.screens[u.id], name = u.name || "Unnamed user";
-      this.toggle(`u:${u.id}`, name, u.id === d.me ? "This is you" : s ? "Is a screen" : "", !!s, box, async (yes, input) => {
-        const sure = !yes ? await this.ask(`Stop using ${name} as a screen?`, "It stops showing photos, and everyone's choices for it are forgotten.", "Stop using it")
-          : u.id !== d.me || await this.ask("Make yourself a screen?", "This is for the user a display signs in as. A screen cannot connect to photos of its own.", "Make me a screen");
-        if (!sure) input.checked = !yes;
-        else this.act("screen", yes ? { user: u.id, name } : { user: u.id, remove: true }, { done: yes ? `${name} is now a screen` : `${name} is no longer a screen` });
-      });
-      if (s) this.choose(`p:${u.id}`, `Whose photos may ${s.name} show?`, people, s.owner || "", box, async (value, input) => {
-        if (value && !(await this.ask(`Only ${this.name(d, value)}'s photos on ${s.name}?`, "Albums other people chose for this screen are taken off it.", "Change it"))) { input.value = s.owner || ""; return; }
-        this.act("screen", { user: u.id, name: s.name, owner: value || null }, { apply: () => { s.owner = value || null; } });
-      });
-    }
+    let box = this.fold("setup:screens", "Displays", screens ? plural(screens, "screen") : "Which displays show photos, and how", !screens, page, ["1", screens > 0]);
+    this.displays(box);
 
     box = this.fold("setup:sources", "Allow places photos come from", ready.length ? ready.map(([k]) => k.name).join(", ") : "Add a server or a folder", screens > 0 && !ready.length, page, ["2", ready.length > 0]);
     if (screen) this.el("p", "You are signed in as a screen, so servers are not listed here.", box, { class: "warn" });

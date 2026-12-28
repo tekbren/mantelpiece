@@ -227,14 +227,15 @@ class PhotoView(HomeAssistantView):
 async def ws_next(hass, connection, msg):
     hub = hass.data[DOMAIN]
     found, offline, total = await hub.next_photo(connection.user.id)
+    look = hub.data["screens"].get(connection.user.id, {}).get("look", {})
     if not found:
-        return connection.send_result(msg["id"], {"url": None, "down": offline, "total": total})
+        return connection.send_result(msg["id"], {"url": None, "down": offline, "total": total, "look": look})
     now = time.monotonic()
     hub.links = {t: v for t, v in hub.links.items() if v[3] > now}
     token = secrets.token_urlsafe(24)
     hub.links[token] = (connection.user.id, *found, now + LINK_AGE)
     url = async_sign_path(hass, f"/api/mantelpiece/photo/{token}", timedelta(seconds=LINK_AGE))
-    connection.send_result(msg["id"], {"url": url, "down": offline, "total": total})
+    connection.send_result(msg["id"], {"url": url, "down": offline, "total": total, "look": look})
 
 
 @websocket_api.websocket_command({vol.Required("type"): "mantelpiece/get"})
@@ -438,12 +439,12 @@ async def async_setup_entry(hass, entry):
     if first:
         hass.data[f"{DOMAIN}_registered"] = True
         await hass.http.async_register_static_paths([StaticPathConfig("/mantelpiece_static", str(Path(__file__).parent / "www"), False)])
-        frontend.add_extra_js_url(hass, "/mantelpiece_static/mantelpiece-card.js?v=1")
+        frontend.add_extra_js_url(hass, "/mantelpiece_static/mantelpiece-card.js?v=2")
         hass.http.register_view(PhotoView())
         for command in (ws_next, ws_get, ws_show, ws_owner, ws_screen, ws_folder, ws_play, ws_server, ws_account, ws_space):
             websocket_api.async_register_command(hass, command)
     await panel_custom.async_register_panel(hass, webcomponent_name="mantelpiece-panel", frontend_url_path="mantelpiece",
-                                            module_url="/mantelpiece_static/panel.js?v=5", sidebar_title="Mantelpiece",
+                                            module_url="/mantelpiece_static/panel.js?v=6", sidebar_title="Mantelpiece",
                                             sidebar_icon="mdi:image-multiple", require_admin=False, config={})
     return True
 

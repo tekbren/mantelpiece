@@ -1,5 +1,10 @@
 # Changes
 
+## 0.6.0
+
+- Each display is now set up under **Settings > Devices & services > Mantelpiece > Configure**: whose photos, loose pile or tidy tiles, screen shape and size, columns and rows, timing, how much of a photo may be cut off, clock, weather and play order. These override the dashboard card and reach the display within a few seconds.
+- Photo servers can be added and removed from the same place.
+
 ## 0.5.2
 
 - Your own connected account now lists the albums shared with it, not only the albums it made.

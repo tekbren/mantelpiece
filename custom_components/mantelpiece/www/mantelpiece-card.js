@@ -4,17 +4,27 @@
   "use strict";
   // every, fade, hold: seconds. shape, size: what the screen is. columns, rows: tidy (ocd) mode, 0 = choose for me.
   // max (0 = by size), min_size, max_size (% of width), mess (0 neat - 100 chaos): messy mode.
-  const DEFAULTS = { every: 5, fade: 2, hold: 14, max: 0, min_size: 40, max_size: 70, mess: 50, ocd: false, shape: "portrait", size: "hd", columns: 0, rows: 0, gap: 6, show_clock: false, show_weather: false, weather_entity: "" };
+  const DEFAULTS = { every: 5, fade: 2, hold: 14, max: 0, min_size: 40, max_size: 70, mess: 50, ocd: false, shape: "portrait", size: "hd", columns: 0, rows: 0, gap: 6, show_clock: false, show_weather: false, weather_entity: "", crop: 100 };
   const WEATHER = { sunny: "☀️", "clear-night": "🌙", partlycloudy: "⛅", cloudy: "☁️", rainy: "🌧️", pouring: "🌧️", lightning: "⛈️", "lightning-rainy": "⛈️", snowy: "❄️", fog: "🌫️", windy: "💨" };
   const SIZES = { tiny: { grid: 1, photos: 1 }, small: { grid: 2, photos: 3 }, hd: { grid: 2, photos: 6 }, "4k": { grid: 3, photos: 12 } };
   const AUTO = { portrait: [2, 2], landscape: [2, 2], square: [2, 2], circle: [1, 1] };     // columns, rows on an HD screen
   const pick = (list, rnd = Math.random) => list[Math.floor(rnd() * list.length)];
 
+  // cut no more of a picture than `crop` per cent allows: past that the frame changes shape inside its place
+  function clip(box, aspect, crop) {
+    const keep = 1 - Math.max(0, Math.min(100, crop)) / 100, frame = box.w / box.h;
+    if (aspect > frame && frame < aspect * keep) { const h = box.w / (aspect * keep); return { ...box, y: box.y + (box.h - h) / 2, h }; }
+    if (aspect < frame && aspect < frame * keep) { const w = box.h * aspect / keep; return { ...box, x: box.x + (box.w - w) / 2, w }; }
+    return box;
+  }
+  // these change where pictures sit, so what is up is taken down when one of them changes
+  const LAYOUT = ["ocd", "shape", "size", "columns", "rows", "gap", "max", "mess", "min_size", "max_size", "crop"];
+
   // each connector is async (hass, source) => function that returns the next picture's address (or null)
   const SOURCES = {
     // the mantelpiece integration: one photo this signed-in screen is allowed to show
-    screens: async (hass) => {
-      const next = async () => { const r = await hass().callWS({ type: "mantelpiece/next" }); next.status = r; return r.url; };
+    screens: async (hass, _, card) => {
+      const next = async () => { const r = await hass().callWS({ type: "mantelpiece/next" }); next.status = r; card?.applyLook(r.look); return r.url; };
       return next;
     },
     // fixed list of addresses (demo, or /local/... files)
@@ -73,8 +83,17 @@
   }
 
   class MantelpieceCard extends HTMLElement {
+    // what an administrator set for this display wins over the card's own settings
+    applyLook(look) {
+      const said = JSON.stringify(look || {});
+      if (said === this._said) return;
+      const was = this._cfg;
+      this._said = said; this._cfg = { ...this._base, ...look }; this.dataset.shape = this._cfg.shape;
+      if (LAYOUT.some((k) => was[k] !== this._cfg[k])) { this._tiles = null; this._changes = 0; this._live().forEach((x) => this._drop(x)); }
+      if (!this._cfg.show_clock && !this._cfg.show_weather) this.shadowRoot.querySelector(".info")?.remove();
+    }
     setConfig(config) {
-      this._cfg = { ...DEFAULTS, sources: [], ...config };
+      this._base = { ...DEFAULTS, sources: [], ...config }; this._cfg = this._base; this._said = "{}";
       if (!this.shadowRoot) this.attachShadow({ mode: "open" });
       this.shadowRoot.innerHTML = `<style>:host{display:block;position:relative;overflow:hidden;background:#000;width:100%;height:100%;min-height:200px}
         .note{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;color:#e8e4da;font:700 22px system-ui;text-align:center;padding:20px}
@@ -92,7 +111,7 @@
       this.stop();
       const run = (this._run = {}), hass = () => this._hass;
       if (!this._next) {
-        const made = await Promise.all(this._cfg.sources.map((s) => SOURCES[s.type]?.(hass, s).catch(() => null)));
+        const made = await Promise.all(this._cfg.sources.map((s) => SOURCES[s.type]?.(hass, s, this).catch(() => null)));
         this._next = made.filter(Boolean); this._down = new Set(made.map((m, i) => (m ? null : i)).filter((i) => i != null)); this._total = made.length;
       }
       this._tiles = null; this._since = 0; this._changes = 0; this._status();
@@ -138,13 +157,15 @@
       } catch (_) { this._down.add(i); return null; }              // one bad picture or source never stops the show
     }
     async _add(run) {
-      const { ocd, fade, hold, gap, shape, size } = this._cfg, W = this.clientWidth, H = this.clientHeight;
-      const g = ocd ? grid(this._cfg) : null, most = this._cfg.max || (SIZES[size] || SIZES.hd).photos;
+      const W = this.clientWidth, H = this.clientHeight;
+      const full = () => !this._cfg.ocd && this._live().length >= (this._cfg.shape === "circle" ? 1 : this._cfg.max || (SIZES[this._cfg.size] || SIZES.hd).photos);
+      if (full()) return;
+      const img = await this._fetch(); if (this._run !== run) return;
+      this._status(); this._info(); if (!img || full()) return;
+      const { ocd, fade, hold, gap, shape, crop } = this._cfg;     // read after asking: the answer may have changed them
+      const g = ocd ? grid(this._cfg) : null;
       if (g && !this._tiles) this._tiles = layout(g.columns, g.rows);
       this._filling = !!g && this._tiles.some((t) => !t.since);
-      if (!g && this._live().length >= (shape === "circle" ? 1 : most)) return;
-      const img = await this._fetch(); if (this._run !== run) return;
-      this._status(); this._info(); if (!img) return;
       let box;
       if (g) {
         // a big grid now and then starts over with a fresh arrangement, groups of photos changing together
@@ -163,6 +184,7 @@
         box = shape === "circle" ? { x: 0, y: 0, w: W, h: H, tilt: 0 } : place(W, H, w, h, this._live().map((x) => x._box), mess);
         setTimeout(() => this._drop(img), (fade + hold) * 1000);
       }
+      box = clip(box, img.naturalWidth / img.naturalHeight, crop);
       img._box = box;
       Object.assign(img.style, { left: `${box.x}px`, top: `${box.y}px`, width: `${box.w}px`, height: `${box.h}px`, transform: `rotate(${box.tilt}deg)`, transitionDuration: `${fade}s` });
       this.shadowRoot.append(img); img.getBoundingClientRect(); img.style.opacity = "1";
@@ -170,6 +192,6 @@
   }
   // our own drawing: a cloud that has pulled its own plug
   const CARTOON = `<svg viewBox="0 0 220 170" aria-hidden="true"><path d="M55 105c-25 0-38-16-38-33s15-32 34-30c4-22 24-35 46-32 17 2 30 13 34 28 24-3 46 11 46 35s-18 32-38 32z" fill="#cfd8e3"/><circle cx="80" cy="66" r="6" fill="#222"/><circle cx="124" cy="66" r="6" fill="#222"/><path d="M85 90q17-13 34 0" fill="none" stroke="#222" stroke-width="5" stroke-linecap="round"/><path d="M108 105v18q0 20-26 20H62" fill="none" stroke="#f2c94c" stroke-width="6"/><rect x="34" y="132" width="28" height="22" rx="5" fill="#f2c94c"/><path d="M34 138H20M34 148H20" stroke="#aaa" stroke-width="5"/><path d="M148 55q10 14 0 20-10-6 0-20z" fill="#6fb6ff"/></svg><div>Services unavailable</div><div style="font-weight:400;font-size:16px">The photos have gone for a lie down.</div>`;
-  Object.assign(MantelpieceCard, { place, grid, layout, choose, SOURCES, SIZES, DEFAULTS });
+  Object.assign(MantelpieceCard, { place, grid, layout, choose, clip, SOURCES, SIZES, DEFAULTS });
   customElements.define("mantelpiece-card", MantelpieceCard);
 })();

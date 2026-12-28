@@ -1,4 +1,118 @@
-{ "config": { "step": { "user": { "title": "Photo sources",
-    "description": "For Synology Photos, use a new account with no administrator rights that people share their albums with. Leave the address empty to use folders only.",
-    "data": { "url": "Address, e.g. {example}", "username": "User name", "password": "Password", "otp": "Two-factor code (if on)", "verify_ssl": "Check the certificate" } } },
-  "error": { "cannot_connect": "Could not sign in to Synology.", "invalid_address": "Give an http or https address with no user name or password in it." } } }
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Photo sources",
+        "description": "For Synology Photos, use a new account with no administrator rights that people share their albums with. Leave the address empty to use folders only.",
+        "data": {
+          "url": "Address, e.g. {example}",
+          "username": "User name",
+          "password": "Password",
+          "otp": "Two-factor code (if on)",
+          "verify_ssl": "Check the certificate"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Could not sign in to Synology.",
+      "invalid_address": "Give an http or https address with no user name or password in it."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Mantelpiece",
+        "menu_options": {
+          "display": "Change a display",
+          "add_display": "Add a display",
+          "remove_display": "Remove a display",
+          "add_server": "Add a photo server",
+          "remove_server": "Remove a photo server"
+        }
+      },
+      "display": {
+        "title": "Change a display",
+        "data": {
+          "display": "Display"
+        }
+      },
+      "add_display": {
+        "title": "Add a display",
+        "description": "A display signs in as its own Home Assistant user, without administrator rights.",
+        "data": {
+          "user": "The user the display signs in as",
+          "name": "Name"
+        }
+      },
+      "settings": {
+        "title": "{display}",
+        "description": "These apply to this display within a few seconds, and override what its dashboard card says.",
+        "data": {
+          "name": "Name",
+          "owner": "Whose photos",
+          "ocd": "OCD mode (tidy tiles)",
+          "shape": "Screen shape",
+          "size": "Screen size",
+          "every": "A new photo every",
+          "fade": "Fade",
+          "hold": "Loose pile: each photo stays",
+          "crop": "How much of a photo may be cut off",
+          "columns": "Tidy tiles: columns",
+          "rows": "Tidy tiles: rows",
+          "gap": "Tidy tiles: gap",
+          "max": "Loose pile: most photos at once",
+          "mess": "Loose pile: messiness",
+          "min_size": "Loose pile: smallest photo width",
+          "max_size": "Loose pile: largest photo width",
+          "show_clock": "Show the time",
+          "show_weather": "Show the weather",
+          "weather_entity": "Weather from",
+          "order": "Which photo comes next",
+          "weight": "Show more often",
+          "no_repeat": "No repeats"
+        },
+        "data_description": {
+          "crop": "100% fills the frame. 0% shows the whole photo. Matters most with tidy tiles and round screens.",
+          "columns": "0 chooses by screen. Up to 2 on Full HD, 3 on 4K.",
+          "rows": "0 chooses by screen.",
+          "max": "0 chooses by screen size.",
+          "weight": "Used with \"Random, some more often\".",
+          "owner": "Choosing one person takes everyone else's albums off this display."
+        }
+      },
+      "remove_display": {
+        "title": "Remove a display",
+        "description": "It stops showing photos, and everyone's choices for it are forgotten.",
+        "data": {
+          "display": "Display"
+        }
+      },
+      "add_server": {
+        "title": "Add a photo server",
+        "description": "People can then sign in to it from the Mantelpiece page in the sidebar.",
+        "data": {
+          "name": "Name",
+          "url": "Address, e.g. https://nas.local:5001",
+          "verify_ssl": "Check the certificate"
+        }
+      },
+      "remove_server": {
+        "title": "Remove a photo server",
+        "description": "Every account on it is removed too, with its albums and choices. Photos on the server are not touched.",
+        "data": {
+          "server": "Server",
+          "confirm": "Yes, remove it"
+        }
+      }
+    },
+    "error": {
+      "has_accounts": "This person has their own photo accounts. A display cannot have any: they remove them first.",
+      "invalid_address": "Give an http or https address with no user name or password in it."
+    },
+    "abort": {
+      "not_loaded": "Mantelpiece is not running.",
+      "no_users": "Every user is already a display. Add a user under Settings > People first.",
+      "gone": "That display has been removed."
+    }
+  }
+}
