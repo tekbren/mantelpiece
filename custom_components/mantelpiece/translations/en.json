@@ -92,7 +92,7 @@
         "description": "People can then sign in to it from the Mantelpiece page in the sidebar.",
         "data": {
           "name": "Name",
-          "url": "Address, e.g. https://nas.local:5001",
+          "url": "Address, e.g. {example}",
           "verify_ssl": "Check the certificate"
         }
       },

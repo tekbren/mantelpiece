@@ -140,7 +140,7 @@ class MantelpieceOptions(config_entries.OptionsFlow):
                 await self.hub.save()
                 await self.hub.refresh(force=True)
                 return self.done()
-        return self.async_show_form(step_id="add_server", errors=errors, data_schema=vol.Schema(
+        return self.async_show_form(step_id="add_server", errors=errors, description_placeholders={"example": "https://nas.local:5001"}, data_schema=vol.Schema(
             {vol.Optional("name", default=""): str, vol.Required("url"): str, vol.Required("verify_ssl", default=True): bool}))
 
     async def async_step_remove_server(self, user_input=None):

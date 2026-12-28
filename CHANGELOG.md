@@ -1,5 +1,9 @@
 # Changes
 
+## 0.6.1
+
+- Fixes a wording check in 0.6.0; use this one.
+
 ## 0.6.0
 
 - Each display is now set up under **Settings > Devices & services > Mantelpiece > Configure**: whose photos, loose pile or tidy tiles, screen shape and size, columns and rows, timing, how much of a photo may be cut off, clock, weather and play order. These override the dashboard card and reach the display within a few seconds.
