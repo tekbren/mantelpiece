@@ -14,6 +14,7 @@ Family photos on the screens around your home, with Home Assistant. Each person 
 - **Private by default:** a new album shows nowhere until its owner ticks a screen. A personal screen shows only its owner's photos. The server enforces this.
 - **Your own accounts:** an administrator approves a server; each person signs in with their own account.
 - **Play order** per screen: in order, weighted (newer, on this day, albums equally) or random, with an optional "no repeats".
+- Starts by itself when a screen is left alone, after a time you set per screen.
 - Optional clock and weather. A marker when a source is offline, and a cartoon when all of them are.
 - No subscription.
 
@@ -53,7 +54,7 @@ Try the look without installing: download the repository and open `demo.html` in
 ## Not yet built
 
 Tag filtering and long press to hide, captions, video, other services (cloud drives, web folders), quiet hours, presence
-sensors, starting by itself when nobody has touched the screen, more languages.
+sensors, more languages.
 
 ## Tests
 

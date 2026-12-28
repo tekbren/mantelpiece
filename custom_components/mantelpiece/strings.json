@@ -23,68 +23,101 @@
       "init": {
         "title": "Mantelpiece",
         "menu_options": {
-          "display": "Change a display",
-          "add_display": "Add a display",
-          "remove_display": "Remove a display",
+          "display": "Change a screen",
+          "add_display": "Add a screen",
+          "remove_display": "Remove a screen",
           "add_server": "Add a photo server",
           "remove_server": "Remove a photo server"
         }
       },
       "display": {
-        "title": "Change a display",
+        "title": "Change a screen",
         "data": {
-          "display": "Display"
+          "display": "Screen"
         }
       },
       "add_display": {
-        "title": "Add a display",
-        "description": "A display signs in as its own Home Assistant user, without administrator rights.",
+        "title": "Add a screen",
+        "description": "A screen signs in as its own Home Assistant user, without administrator rights.",
         "data": {
-          "user": "The user the display signs in as",
+          "user": "The user the screen signs in as",
           "name": "Name"
         }
       },
       "settings": {
         "title": "{display}",
-        "description": "These apply to this display within a few seconds, and override what its dashboard card says.",
+        "description": "{status}\n\nChanges reach the screen within a minute.",
         "data": {
           "name": "Name",
           "owner": "Whose photos",
-          "ocd": "OCD mode (tidy tiles)",
-          "shape": "Screen shape",
-          "size": "Screen size",
+          "style": "Look",
+          "idle": "Start the photos when left alone for",
           "every": "A new photo every",
-          "fade": "Fade",
-          "hold": "Loose pile: each photo stays",
-          "crop": "How much of a photo may be cut off",
-          "columns": "Tidy tiles: columns",
-          "rows": "Tidy tiles: rows",
-          "gap": "Tidy tiles: gap",
-          "max": "Loose pile: most photos at once",
-          "mess": "Loose pile: messiness",
-          "min_size": "Loose pile: smallest photo width",
-          "max_size": "Loose pile: largest photo width",
           "show_clock": "Show the time",
           "show_weather": "Show the weather",
-          "weather_entity": "Weather from",
-          "order": "Which photo comes next",
-          "weight": "Show more often",
-          "no_repeat": "No repeats"
+          "weather_entity": "Weather from"
         },
         "data_description": {
-          "crop": "100% fills the frame. 0% shows the whole photo. Matters most with tidy tiles and round screens.",
-          "columns": "0 chooses by screen. Up to 2 on Full HD, 3 on 4K.",
-          "rows": "0 chooses by screen.",
-          "max": "0 chooses by screen size.",
-          "weight": "Used with \"Random, some more often\".",
-          "owner": "Choosing one person takes everyone else's albums off this display."
+          "idle": "0 = never start by itself. A tap closes the photos.",
+          "owner": "Choosing one person takes everyone else's albums off this screen."
+        },
+        "sections": {
+          "picture": {
+            "name": "Screen and picture",
+            "data": {
+              "shape": "Screen shape",
+              "size": "Screen size",
+              "crop": "How much of a photo may be cut off",
+              "fade": "Fade"
+            },
+            "data_description": {
+              "crop": "100% fills the frame. 0% shows the whole photo."
+            }
+          },
+          "pile": {
+            "name": "Loose pile only",
+            "data": {
+              "hold": "Each photo stays",
+              "max": "Most photos at once",
+              "mess": "Messiness",
+              "min_size": "Smallest photo width",
+              "max_size": "Largest photo width"
+            },
+            "data_description": {
+              "max": "0 chooses by screen size."
+            }
+          },
+          "tiles": {
+            "name": "Tidy tiles only",
+            "data": {
+              "columns": "Columns",
+              "rows": "Rows",
+              "gap": "Gap"
+            },
+            "data_description": {
+              "columns": "0 chooses by screen. Up to 2 on Full HD, 3 on 4K.",
+              "rows": "0 chooses by screen."
+            }
+          },
+          "order_of_photos": {
+            "name": "Which photo comes next",
+            "data": {
+              "order": "Order",
+              "weight": "Show more often",
+              "no_repeat": "No repeats"
+            },
+            "data_description": {
+              "weight": "Used with \"Random, some more often\".",
+              "no_repeat": "Show every photo once before any comes back."
+            }
+          }
         }
       },
       "remove_display": {
-        "title": "Remove a display",
+        "title": "Remove a screen",
         "description": "It stops showing photos, and everyone's choices for it are forgotten.",
         "data": {
-          "display": "Display"
+          "display": "Screen"
         }
       },
       "add_server": {
@@ -106,13 +139,13 @@
       }
     },
     "error": {
-      "has_accounts": "This person has their own photo accounts. A display cannot have any: they remove them first.",
+      "has_accounts": "This person has their own photo accounts. A screen cannot have any: they remove them first.",
       "invalid_address": "Give an http or https address with no user name or password in it."
     },
     "abort": {
       "not_loaded": "Mantelpiece is not running.",
-      "no_users": "Every user is already a display. Add a user under Settings > People first.",
-      "gone": "That display has been removed."
+      "no_users": "Every user is already a screen. Add a user under Settings > People first.",
+      "gone": "That screen has been removed."
     }
   }
 }

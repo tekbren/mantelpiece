@@ -70,6 +70,18 @@ class Look(unittest.TestCase):
         data["screens"]["s"]["look"] = {"crop": 0}
         rules.set_screen(data, "s", "Kitchen", "u")
         self.assertEqual(data["screens"]["s"], {"name": "Kitchen", "owner": "u", "look": {"crop": 0}})
+    def test_a_display_starts_by_itself_only_when_it_has_something_to_show(self):
+        data = rules.empty()
+        rules.set_screen(data, "s", "Fridge", None)
+        self.assertEqual(rules.idle_minutes(data, "s"), 0)                     # nothing ticked: it would go black
+        data["albums"]["dir:1"] = {"owner": "p", "screens": ["s"]}
+        self.assertEqual(rules.idle_minutes(data, "s"), rules.IDLE_MINUTES)
+        data["screens"]["s"]["look"] = rules.look({"idle": 0})
+        self.assertEqual(rules.idle_minutes(data, "s"), 0)
+        data["screens"]["s"]["look"] = rules.look({"idle": 999})
+        self.assertEqual(rules.idle_minutes(data, "s"), 120)
+        self.assertEqual(rules.idle_minutes(data, "p"), 0)                     # a person is not a display
+
 
 if __name__ == "__main__":
     unittest.main()

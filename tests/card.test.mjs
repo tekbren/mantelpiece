@@ -60,3 +60,32 @@ test("a picture is cut no more than allowed", () => {
   }
   assert.deepEqual({ ...clip(box, 2, 0) }, { x: 10, y: 70, w: 200, h: 100 });
 });
+
+/* a page with just enough on it for the idle watcher */
+function room(minutes, { cards = 0, hidden = false } = {}) {
+  const heard = {}, body = [], clock = { t: 0 };
+  const make = () => ({ style: {}, on: {}, kids: [], setAttribute() {}, setConfig(c) { this.config = c; }, addEventListener(t, f) { this.on[t] = f; }, append(x) { this.kids.push(x); }, remove() { body.splice(body.indexOf(this), 1); } });
+  const hass = { states: { "weather.home": {} }, callWS: async () => ({ minutes }) };
+  const doc = { hidden, createElement: make, querySelector: () => ({ hass }), body: { append: (x) => body.push(x) } };
+  Card.live.clear(); for (let i = 0; i < cards; i++) Card.live.add({});
+  const tick = Card.autostart({ addEventListener: (t, f) => { heard[t] = f; } }, doc, () => clock.t);
+  return { tick, heard, body, clock, at: async (s) => { clock.t = s * 1000; await tick(); } };
+}
+test("left alone for the set time the photos start, and a tap closes them for another full wait", async () => {
+  const r = room(5);
+  await r.at(0); await r.at(299); assert.equal(r.body.length, 0);
+  await r.at(300); assert.equal(r.body.length, 1); assert.equal(r.body[0].kids[0].config.weather_entity, "weather.home");
+  r.body[0].on.click({ stopPropagation() {} }); assert.equal(r.body.length, 0);
+  await r.at(599); assert.equal(r.body.length, 0);
+  await r.at(600); assert.equal(r.body.length, 1);
+});
+test("a touch puts the start off; a page change or a key closes the photos", async () => {
+  const r = room(1);
+  await r.at(0); r.clock.t = 50000; r.heard.pointerdown(); await r.at(100); assert.equal(r.body.length, 0);
+  await r.at(110); assert.equal(r.body.length, 1);
+  r.heard["location-changed"](); assert.equal(r.body.length, 0);
+  await r.at(200); r.heard.keydown({ preventDefault() {}, stopPropagation() {} }); assert.equal(r.body.length, 0);
+});
+test("never for 0 minutes, a hidden page, or when a photo card is already up", async () => {
+  for (const r of [room(0), room(1, { hidden: true }), room(1, { cards: 1 })]) { await r.at(0); await r.at(9999); assert.equal(r.body.length, 0); }
+});

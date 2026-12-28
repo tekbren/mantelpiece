@@ -1,5 +1,14 @@
 # Changes
 
+## 0.7.0
+
+- A screen now starts its photos by itself when left alone, on whatever page it is showing. Set the minutes per screen under **Configure** (5 by default, 0 = never). A tap closes them. It starts only when at least one album is turned on for that screen.
+- **My albums:** each album has a button per screen, so showing or hiding it takes one tap. Albums are grouped by where they come from.
+- **Screens:** each one says how it is set and what of yours it shows.
+- **Configure:** the everyday choices come first; the rest is folded into Screen and picture, Loose pile, Tidy tiles, and Which photo comes next. It also says when a screen has nothing to show.
+- "Display" and "screen" were used for the same thing: now always "screen".
+- After updating and restarting Home Assistant, reload the page on each screen once.
+
 ## 0.6.2
 
 - A display not set up before starts with the clock and weather on in its settings form, so saving it does not turn them off.

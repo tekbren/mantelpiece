@@ -104,9 +104,10 @@
       this.dataset.shape = this._cfg.shape;
       if (this.isConnected) this.start();
     }
+    static live = new Set();     // the cards on the page now: while one is showing, the screen does not start another
     set hass(h) { this._hass = h; }
-    connectedCallback() { if (this._cfg) this.start(); }
-    disconnectedCallback() { this.stop(); }
+    connectedCallback() { MantelpieceCard.live.add(this); if (this._cfg) this.start(); }
+    disconnectedCallback() { MantelpieceCard.live.delete(this); this.stop(); }
     async start() {
       this.stop();
       const run = (this._run = {}), hass = () => this._hass;
@@ -192,6 +193,37 @@
   }
   // our own drawing: a cloud that has pulled its own plug
   const CARTOON = `<svg viewBox="0 0 220 170" aria-hidden="true"><path d="M55 105c-25 0-38-16-38-33s15-32 34-30c4-22 24-35 46-32 17 2 30 13 34 28 24-3 46 11 46 35s-18 32-38 32z" fill="#cfd8e3"/><circle cx="80" cy="66" r="6" fill="#222"/><circle cx="124" cy="66" r="6" fill="#222"/><path d="M85 90q17-13 34 0" fill="none" stroke="#222" stroke-width="5" stroke-linecap="round"/><path d="M108 105v18q0 20-26 20H62" fill="none" stroke="#f2c94c" stroke-width="6"/><rect x="34" y="132" width="28" height="22" rx="5" fill="#f2c94c"/><path d="M34 138H20M34 148H20" stroke="#aaa" stroke-width="5"/><path d="M148 55q10 14 0 20-10-6 0-20z" fill="#6fb6ff"/></svg><div>Services unavailable</div><div style="font-weight:400;font-size:16px">The photos have gone for a lie down.</div>`;
-  Object.assign(MantelpieceCard, { place, grid, layout, choose, clip, SOURCES, SIZES, DEFAULTS });
+  // a display left alone shows its photos by itself, over whatever page it is on; minutes are set per display under Configure
+  const due = (now, touched, minutes) => minutes > 0 && now - touched >= minutes * 60000;
+  function autostart(win, doc, now = Date.now) {
+    let touched = now(), asked = -Infinity, minutes = 0, over = null;
+    const close = () => { over?.remove(); over = null; touched = now(); };
+    // the tap that closes the photos lands on the cover, so it never presses a button underneath
+    const show = (hass) => {
+      const cover = doc.createElement("div"), card = doc.createElement("mantelpiece-card");
+      cover.setAttribute("role", "button"); cover.setAttribute("aria-label", "Photos, tap to close");
+      cover.style.cssText = "position:fixed;inset:0;z-index:2147483000;background:#000;touch-action:none";
+      card.setConfig({ sources: [{ type: "screens" }], show_clock: true, show_weather: true, weather_entity: Object.keys(hass.states || {}).find((e) => e.startsWith("weather.")) || "" });
+      card.hass = hass; cover.card = card;
+      cover.addEventListener("click", (e) => { e.stopPropagation(); close(); });
+      cover.append(card); doc.body.append(cover); over = cover;
+    };
+    for (const type of ["pointerdown", "pointermove", "touchstart", "wheel"]) win.addEventListener(type, () => { touched = now(); }, { capture: true, passive: true });
+    win.addEventListener("keydown", (e) => { if (over) { e.preventDefault(); e.stopPropagation(); close(); } touched = now(); }, { capture: true });
+    win.addEventListener("location-changed", () => close());     // a page change from elsewhere (an automation, the board) must be seen
+    return async () => {
+      const hass = doc.querySelector("home-assistant")?.hass;
+      if (over) { over.card.hass = hass; return; }
+      if (!hass || doc.hidden) return;
+      if (now() - asked >= 60000) {     // a changed setting is picked up within a minute
+        asked = now();
+        try { minutes = (await hass.callWS({ type: "mantelpiece/idle" })).minutes; } catch (_) { minutes = 0; }
+      }
+      if (!over && !doc.hidden && !MantelpieceCard.live.size && due(now(), touched, minutes)) show(hass);
+    };
+  }
+
+  Object.assign(MantelpieceCard, { place, grid, layout, choose, clip, due, autostart, SOURCES, SIZES, DEFAULTS });
   customElements.define("mantelpiece-card", MantelpieceCard);
+  if (typeof window !== "undefined" && typeof document !== "undefined") setInterval(autostart(window, document), 5000);
 })();

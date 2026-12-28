@@ -5,13 +5,14 @@ import uuid
 
 import voluptuous as vol
 from homeassistant import config_entries
+from homeassistant.data_entry_flow import section
 from homeassistant.helpers import selector
 
 from . import picking, rules
 
 DOMAIN = "mantelpiece"
 DEFAULTS = {"ocd": False, "shape": "portrait", "size": "hd", "every": 5, "fade": 2, "hold": 14, "crop": 100, "columns": 0, "rows": 0,
-            "gap": 6, "max": 0, "mess": 50, "min_size": 40, "max_size": 70, "show_clock": True, "show_weather": True}
+            "gap": 6, "max": 0, "mess": 50, "min_size": 40, "max_size": 70, "show_clock": True, "show_weather": True, "idle": rules.IDLE_MINUTES}
 EVERYONE = "everyone"
 
 
@@ -19,10 +20,10 @@ def choice(options):
     return selector.SelectSelector(selector.SelectSelectorConfig(options=[{"value": v, "label": label} for v, label in options], mode="dropdown"))
 
 
-def number(key, unit=None):
+def number(key, unit=None, mode="box"):
     low, high = rules.LOOK_NUMBERS[key]
     extra = {"unit_of_measurement": unit} if unit else {}
-    return selector.NumberSelector(selector.NumberSelectorConfig(min=low, max=high, step=1, mode="box", **extra))
+    return selector.NumberSelector(selector.NumberSelectorConfig(min=low, max=high, step=1, mode=mode, **extra))
 
 
 class MantelpieceOptions(config_entries.OptionsFlow):
@@ -78,6 +79,12 @@ class MantelpieceOptions(config_entries.OptionsFlow):
             return self.async_abort(reason="gone")
         users = await self.users()
         if user_input is not None:
+            flat = {}
+            for key, value in user_input.items():     # the folded groups arrive as dictionaries
+                flat |= value if isinstance(value, dict) else {key: value}
+            if "style" in flat:
+                flat["ocd"] = flat.pop("style") == "tiles"
+            user_input = flat
             owner = user_input.get("owner", EVERYONE)
             owner = owner if owner in users else None
             rules.set_screen(self.hub.data, self.screen, user_input.get("name", "").strip() or screen["name"], owner)
@@ -92,33 +99,48 @@ class MantelpieceOptions(config_entries.OptionsFlow):
         def field(key, value, kind):
             return (vol.Required(key, default=value), kind)
 
+        def group(key, fields):
+            return (vol.Required(key), section(vol.Schema(dict(fields)), {"collapsed": True}))
+
         fields = [
             field("name", screen["name"], str),
             field("owner", screen["owner"] or EVERYONE, choice([(EVERYONE, "Everyone's")] + [(i, f"Only {n}'s") for i, n in users.items()])),
-            field("ocd", look["ocd"], selector.BooleanSelector()),
-            field("shape", look["shape"], choice([("portrait", "Portrait"), ("landscape", "Landscape"), ("square", "Square"), ("circle", "Circle")])),
-            field("size", look["size"], choice([("tiny", "Tiny"), ("small", "Small"), ("hd", "Full HD"), ("4k", "4K")])),
+            field("style", "tiles" if look["ocd"] else "pile", choice([("pile", "Loose pile, fading in and out"), ("tiles", "Tidy tiles (OCD mode)")])),
+            field("idle", look["idle"], number("idle", "min")),
             field("every", look["every"], number("every", "s")),
-            field("fade", look["fade"], number("fade", "s")),
-            field("hold", look["hold"], number("hold", "s")),
-            field("crop", look["crop"], number("crop", "%")),
-            field("columns", look["columns"], number("columns")),
-            field("rows", look["rows"], number("rows")),
-            field("gap", look["gap"], number("gap", "px")),
-            field("max", look["max"], number("max")),
-            field("mess", look["mess"], number("mess", "%")),
-            field("min_size", look["min_size"], number("min_size", "%")),
-            field("max_size", look["max_size"], number("max_size", "%")),
             field("show_clock", look["show_clock"], selector.BooleanSelector()),
             field("show_weather", look["show_weather"], selector.BooleanSelector()),
             (vol.Optional("weather_entity", description={"suggested_value": look.get("weather_entity")}),
              selector.EntitySelector(selector.EntitySelectorConfig(domain="weather"))),
-            field("order", play["order"], choice([("random", "Random"), ("ordered", "Oldest to newest"), ("weighted", "Random, some more often")])),
-            field("weight", play["weight"], choice([("newest", "Newer photos"), ("on_this_day", "Around this day in other years"), ("albums_equal", "Every album equally")])),
-            field("no_repeat", play["no_repeat"], selector.BooleanSelector()),
+            group("picture", [
+                field("shape", look["shape"], choice([("portrait", "Portrait"), ("landscape", "Landscape"), ("square", "Square"), ("circle", "Circle")])),
+                field("size", look["size"], choice([("tiny", "Tiny"), ("small", "Small"), ("hd", "Full HD"), ("4k", "4K")])),
+                field("crop", look["crop"], number("crop", "%", "slider")),
+                field("fade", look["fade"], number("fade", "s")),
+            ]),
+            group("pile", [
+                field("hold", look["hold"], number("hold", "s")),
+                field("max", look["max"], number("max")),
+                field("mess", look["mess"], number("mess", "%", "slider")),
+                field("min_size", look["min_size"], number("min_size", "%", "slider")),
+                field("max_size", look["max_size"], number("max_size", "%", "slider")),
+            ]),
+            group("tiles", [
+                field("columns", look["columns"], number("columns")),
+                field("rows", look["rows"], number("rows")),
+                field("gap", look["gap"], number("gap", "px")),
+            ]),
+            group("order_of_photos", [
+                field("order", play["order"], choice([("random", "Random"), ("ordered", "Oldest to newest"), ("weighted", "Random, some more often")])),
+                field("weight", play["weight"], choice([("newest", "Newer photos"), ("on_this_day", "Around this day in other years"), ("albums_equal", "Every album equally")])),
+                field("no_repeat", play["no_repeat"], selector.BooleanSelector()),
+            ]),
         ]
+        albums = len(rules.visible(self.hub.data, self.screen))
+        status = (f"{albums} album{'' if albums == 1 else 's'} turned on for this screen." if albums else
+                  "Nothing to show yet: no album is turned on for this screen. Each person turns theirs on under Mantelpiece in the sidebar.")
         return self.async_show_form(step_id="settings", data_schema=vol.Schema(dict(fields)),
-                                    description_placeholders={"display": screen["name"]})
+                                    description_placeholders={"display": screen["name"], "status": status})
 
     async def async_step_remove_display(self, user_input=None):
         screens = self.hub.data["screens"]

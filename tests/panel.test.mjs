@@ -61,7 +61,7 @@ test("first time: a person is led to connect, signs in, and lands on the albums"
   await p.submit("account:password");
   assert.deepEqual(p.calls, [["account", { server: "s1", username: "pat", password: "s3cret", otp: "" }]]);
   assert.equal(box.value, "");
-  assert.match(p.text(), /Nearly there.*Beach pat on NAS Not showing anywhere/);
+  assert.match(p.text(), /Nearly there.*pat on NAS Beach Not showing anywhere Fridge/);
   assert.ok(!p.root.textContent.includes("s3cret"));
 });
 test("a refused sign-in keeps what was typed and says why; leaving the form wipes the password", async () => {
@@ -75,15 +75,18 @@ test("a refused sign-in keeps what was typed and says why; leaving the form wipe
   await p.press("t:albums"); assert.equal(box.value, "");
   await p.press("t:connections"); assert.equal(p.find("account:password"), undefined);
 });
-test("ticking a screen sends the whole list; two quick ticks both count", async () => {
+test("tapping a screen sends the whole list; two quick taps both count; a third takes one off", async () => {
   const p = await open(person({ accounts: [{ id: "a1", server: "s1", username: "pat" }], albums: [album()], screens: { f: { name: "Fridge", owner: null }, h: { name: "Hall", owner: "p" } } }));
-  p.set("s:acc:a1:1:f", true); await p.set("s:acc:a1:1:h", true); await settle();
+  p.find("s:acc:a1:1:f").onclick(); p.find("s:acc:a1:1:h").onclick(); await settle(); await settle();
   assert.deepEqual(p.calls, [["show", { key: "acc:a1:1", screens: ["f"] }], ["show", { key: "acc:a1:1", screens: ["f", "h"] }]]);
+  p.state.data = person({ albums: [album({ screens: ["f", "h"] })], screens: p.state.data.screens });
+  await p.press("s:acc:a1:1:h"); await p.press("s:acc:a1:1:f");
+  assert.equal(p.calls[3][1].screens.includes("f"), false);
 });
 test("a refused change is put back, with the reason shown", async () => {
   const p = await open(person({ albums: [album()] }), { show: "not your album" });
-  await p.set("s:acc:a1:1:f", true);
-  assert.equal(p.find("s:acc:a1:1:f").checked, false); assert.match(p.toast(), /not your album/);
+  await p.press("s:acc:a1:1:f");
+  assert.equal(p.find("s:acc:a1:1:f").attrs["aria-pressed"], "false"); assert.match(p.toast(), /not your album/);
 });
 test("removing asks first, and does nothing on cancel", async () => {
   const p = await open(person({ accounts: [{ id: "a1", server: "s1", username: "pat" }, { id: "a2", server: "s1", username: "pat2" }], albums: [album()] }));
@@ -96,15 +99,18 @@ test("a refused password is offered again with the name filled in", async () => 
   await p.press("b:Sign in again as pat");
   assert.equal(p.find("account:username").value, "pat"); assert.equal(p.find("account:server").value, "s1"); assert.equal(p.find("account:password").value, "");
 });
-test("services without a connector say so and have nothing to fill in", async () => {
+test("services without a connector are named in one line, with nothing to fill in", async () => {
   const p = await open(person());
   await p.press("t:connections");
-  for (const kind of Panel.KINDS.filter((k) => k.soon)) {
-    const card = p.root.all.find((n) => n.attrs.class === "card" && n.textContent.includes(kind.name));
-    assert.match(card.textContent, /Not available yet/);
-    assert.ok(!card.all.some((n) => ["INPUT", "SELECT", "BUTTON", "FORM"].includes(n.tagName)));
-  }
-  assert.ok(Panel.KINDS.some((k) => k.soon));
+  assert.match(p.text(), /Not available yet: your own network share, Google Drive, OneDrive\./);
+  assert.equal(p.root.all.filter((n) => n.attrs.class === "card").length, Panel.KINDS.filter((k) => !k.soon).length);
+});
+test("each screen says how it is set, and the settings button is there once", async () => {
+  const p = await open(admin({ screens: { f: { name: "Fridge", owner: null }, h: { name: "Hall", owner: null, look: { ocd: true, idle: 0 }, play: { order: "ordered" } } } }));
+  await p.press("t:screens");
+  assert.match(p.text(), /Loose pile · starts by itself after 5 minutes · random order/);
+  assert.match(p.text(), /Tidy tiles · only starts when opened · oldest to newest/);
+  assert.equal(p.root.all.filter((n) => n.attrs["data-k"] === "b:Open screen settings").length, 1);
 });
 test("ordinary people get no Set up area and no play order for shared screens", async () => {
   const p = await open(person({ screens: { f: { name: "Fridge", owner: null }, h: { name: "Mine", owner: "p" } } }));

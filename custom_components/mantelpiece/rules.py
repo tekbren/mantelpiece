@@ -45,7 +45,8 @@ def set_screen(data, screen_id, name, owner, remove=False):
 # how a display draws, set by an administrator. Only what has been set is kept, so the card's own settings still apply to the rest.
 LOOK_CHOICES = {"shape": ("portrait", "landscape", "square", "circle"), "size": ("tiny", "small", "hd", "4k")}
 LOOK_NUMBERS = {"every": (2, 3600), "fade": (0, 20), "hold": (3, 3600), "max": (0, 12), "min_size": (10, 100), "max_size": (10, 100),
-                "mess": (0, 100), "columns": (0, 3), "rows": (0, 3), "gap": (0, 40), "crop": (0, 100)}
+                "mess": (0, 100), "columns": (0, 3), "rows": (0, 3), "gap": (0, 40), "crop": (0, 100), "idle": (0, 120)}
+IDLE_MINUTES = 5      # a display starts its photos by itself after this long untouched, unless set otherwise
 LOOK_SWITCHES = ("ocd", "show_clock", "show_weather")
 
 
@@ -63,6 +64,13 @@ def look(settings):
     if out.get("min_size", 0) > out.get("max_size", 100):
         out["min_size"] = out["max_size"]
     return out
+
+
+def idle_minutes(data, screen_id):
+    """0 = never. Also never for someone who is not a display, or a display with nothing to show (it would go black)."""
+    if screen_id not in data["screens"] or not visible(data, screen_id):
+        return 0
+    return data["screens"][screen_id].get("look", {}).get("idle", IDLE_MINUTES)
 
 
 def set_owner(data, key, owner):

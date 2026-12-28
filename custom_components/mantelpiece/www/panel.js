@@ -40,6 +40,11 @@ summary > span { flex: 1; min-width: 0; } summary b { display: block; font-weigh
 :focus-visible { outline: 2px solid var(--primary-color, #03a9f4); outline-offset: 2px; } header :focus-visible { outline-color: currentColor; outline-offset: -4px; }
 .toast { position: fixed; z-index: 3; inset-inline: 12px; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); max-width: 480px; margin: auto; display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-radius: 8px; background: #323232; color: #fff; box-shadow: 0 3px 10px rgba(0,0,0,.4); } .toast.bad { background: #b3261e; } .toast span { flex: 1; } .toast button { min-width: 48px; min-height: 48px; border: 0; background: none; font-weight: 500; text-decoration: underline; }
 dialog { width: min(440px, calc(100vw - 32px)); padding: 24px; border: 0; border-radius: 20px; background: var(--card-background-color, #fff); color: var(--primary-text-color, #212121); overflow-wrap: anywhere; } dialog::backdrop { background: rgba(0,0,0,.5); } dialog .buttons { justify-content: flex-end; }
+.group { margin: 20px 4px 8px; font-size: 14px; font-weight: 500; color: var(--secondary-text-color, #727272); }
+main > div > .buttons { margin: 0 0 12px; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.chip { min-height: 48px; padding: 0 16px; border: 1px solid var(--outline-color, var(--secondary-text-color, #8a8a8a)); border-radius: 24px; background: none; font-weight: 500; }
+.chip[aria-pressed=true] { border-color: var(--primary-color, #03a9f4); background: var(--primary-color, #03a9f4); color: var(--text-primary-color, #fff); }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }`;
 const ORDERS = [["random", "Random: a surprise each time"], ["ordered", "In order: oldest to newest"], ["weighted", "Random, but show some more often"]];
 const WEIGHTS = [["newest", "Newer photos"], ["on_this_day", "Photos from around this day in other years"], ["albums_equal", "Every album equally, big or small"]];
@@ -290,24 +295,38 @@ class MantelpiecePanel extends HTMLElement {
       this.button("Sign in again", card, () => this.signIn(a), "main", `Sign in again as ${a.username}`);
     }
     if (!albums.length) return;
-    this.el("p", screens.length ? "Tap an album, then turn on the screens that may show it. Changes save by themselves." : "No screens are set up for you yet, so your albums cannot show anywhere.", page, { class: "dim" });
-    const rows = [];
+    this.el("p", screens.length ? "Tap a screen to show an album on it. Tap again to take it off. Saved straight away." : "No screens are set up for you yet, so your albums cannot show anywhere.", page, { class: "dim" });
+    const rows = [], groups = new Map();
     if (albums.length > 8) this.keep("find", page, () => {
       const node = this.el("label", null, null, { class: "field" }); this.el("span", "Find an album", node);
       const box = this.el("input", null, node, { type: "search", autocomplete: "off", "data-k": "find" }); box.oninput = () => this.find();
       return { node, box };
     });
-    for (const a of albums) {
-      const on = screens.filter(([id]) => a.screens.includes(id)).map(([, s]) => s.name);
-      const body = this.fold(`a:${a.key}`, a.name, [this.from(d, a.key), on.length ? `Showing on ${on.join(", ")}` : "Not showing anywhere"], albums.length <= 2, page);
-      rows.push([a.name.toLowerCase(), body.parentNode]);
-      for (const [id, s] of screens) this.toggle(`s:${a.key}:${id}`, s.name, s.owner ? "Your own screen" : "Shared screen", a.screens.includes(id), body, (yes) => {
-        const next = yes ? [...a.screens, id] : a.screens.filter((x) => x !== id);
-        this.act("show", { key: a.key, screens: next }, { apply: () => { a.screens = next; }, done: yes ? `${a.name} now shows on ${s.name}` : `${a.name} no longer shows on ${s.name}` });
-      });
-      if (!screens.length) this.el("p", "There is no screen to choose yet.", body);
+    for (const a of albums) { const from = this.from(d, a.key); if (!groups.has(from)) groups.set(from, []); groups.get(from).push(a); }
+    for (const [from, list] of groups) {
+      const heading = this.el("h2", from, page, { class: "group" }), mine = [];
+      for (const a of list) {
+        const card = this.el("section", null, page, { class: "card" }), shown = screens.some(([id]) => a.screens.includes(id));
+        this.el("h2", a.name, card);
+        if (!shown) this.el("p", "Not showing anywhere", card, { class: "dim" });
+        const chips = this.el("div", null, card, { class: "chips", role: "group", "aria-label": `Screens showing ${a.name}` });
+        for (const [id, s] of screens) {
+          const on = a.screens.includes(id);
+          const chip = this.el("button", `${on ? "✓ " : ""}${s.name}`, chips, { type: "button", class: "chip", "aria-pressed": String(on), "data-k": `s:${a.key}:${id}` });
+          chip.onclick = () => {
+            const next = on ? a.screens.filter((x) => x !== id) : [...a.screens, id];
+            this.act("show", { key: a.key, screens: next }, { apply: () => { a.screens = next; }, done: on ? `${a.name} no longer shows on ${s.name}` : `${a.name} now shows on ${s.name}` });
+          };
+        }
+        mine.push(card); rows.push([a.name.toLowerCase(), card]);
+      }
+      groups.set(from, [heading, mine]);
     }
-    this.find = () => { const word = this.kept.get("find")?.box.value.trim().toLowerCase() || ""; for (const [name, node] of rows) node.hidden = !!word && !name.includes(word); };
+    this.find = () => {
+      const word = this.kept.get("find")?.box.value.trim().toLowerCase() || "";
+      for (const [name, node] of rows) node.hidden = !!word && !name.includes(word);
+      for (const [heading, cards] of groups.values()) heading.hidden = cards.every((c) => c.hidden);
+    };
     if (albums.length > 8) this.find();
   }
   /* First time: two steps, shown until an album is on a screen. */
@@ -316,7 +335,7 @@ class MantelpiecePanel extends HTMLElement {
     this.el("p", albums.length ? "None of your albums are on a screen yet." : "Show your photos on the screens around your home. Nothing shows until you choose it.", card);
     const step = (n, done, title, text) => { const r = this.el("div", null, card, { class: "row" }); this.number([n, done], r); this.el("span", text, this.el("span", title, r), { class: "dim" }); };
     step("1", connected, "Add your account", "Connect to where your photos are kept.");
-    step("2", false, "Pick where each album shows", albums.length ? "Open an album below and turn on a screen." : connected ? "No albums found yet. Only albums you made yourself are used, not ones shared with you." : "Your albums will be listed here.");
+    step("2", false, "Pick where each album shows", albums.length ? "Tap a screen under an album below." : connected ? "No albums found yet. Only albums you made yourself are used, not ones shared with you." : "Your albums will be listed here.");
     if (connected) return;
     const row = this.el("div", null, card, { class: "buttons" });
     this.button("Connect your photos", row, () => this.signIn(), "main");
@@ -326,11 +345,12 @@ class MantelpiecePanel extends HTMLElement {
   connections(d, page, screen) {
     if (!screen) this.el("p", "Where your photos come from. You can connect more than one.", page, { class: "dim" });
     for (const kind of KINDS) {
-      if (screen && kind.id !== "synology") continue;
-      const card = this.card(kind.name, page, kind.soon ? "Not available yet" : "");
+      if (kind.soon || (screen && kind.id !== "synology")) continue;
+      const card = this.card(kind.name, page);
       this.el("p", kind.about, card, { class: "dim" });
-      if (kind.soon) { if (kind.soon !== true) this.el("p", kind.soon, card, { class: "dim" }); } else kind.mine(this, d, card);
+      kind.mine(this, d, card);
     }
+    if (!screen) this.el("p", `Not available yet: ${KINDS.filter((k) => k.soon).map((k) => k.name.replace(/^Your own/, "your own")).join(", ")}. Until then, an administrator can add a network share as a shared folder.`, page, { class: "dim" });
   }
   signIn(a) {
     this.go("connections");
@@ -380,17 +400,19 @@ class MantelpiecePanel extends HTMLElement {
     const list = Object.entries(d.screens);
     if (!list.length) {
       const card = this.card("No screens yet", page);
-      this.el("p", d.admin ? "A screen is a display that shows photos, such as a tablet on the fridge." : "When a screen is set up in your home, it is listed here.", card);
+      this.el("p", d.admin ? "A screen is anything that shows photos, such as a tablet on the fridge." : "When a screen is set up in your home, it is listed here.", card);
       if (d.admin) this.button("Go to Set up", card, () => this.go("setup"), "main");
     }
+    if (d.admin && list.length) this.displays(page);
     for (const [id, s] of list) {
       const card = this.card(s.name, page, !s.owner ? "Shared" : s.owner === d.me ? "Yours" : this.name(d, s.owner));
       if (!s.owner || s.owner === d.me) {
         const mine = d.albums.filter((a) => a.owner === d.me && a.screens.includes(id)).map((a) => a.name);
         this.el("p", mine.length ? `Your albums here: ${mine.join(", ")}` : "None of your albums show here.", card);
       }
-      if (d.admin) { this.displays(card); continue; }
-      if (s.owner !== d.me) continue;
+      this.el("p", this.summary(s), card, { class: "dim" });
+      if ((!s.owner || s.owner === d.me) && !d.screens[d.me] && !d.albums.some((a) => a.owner === d.me && a.screens.includes(id))) this.button("Choose albums", this.el("div", null, card, { class: "buttons" }), () => this.go("albums"), "plain", `Choose albums for ${s.name}`);
+      if (d.admin || s.owner !== d.me) continue;
       const play = { order: "random", weight: "newest", no_repeat: false, ...s.play };
       const save = (more) => this.act("play", { user: id, ...play, ...more }, { apply: () => { s.play = { ...play, ...more }; }, done: `Saved for ${s.name}` });
       this.choose(`o:${id}`, "Which photo comes next?", ORDERS, play.order, card, (order) => save({ order }));
@@ -399,11 +421,18 @@ class MantelpiecePanel extends HTMLElement {
     }
   }
 
+  /* How a screen is set, in one line. 5 minutes is the server's default. */
+  summary(s) {
+    const look = s.look || {}, idle = look.idle ?? 5, order = s.play?.order || "random";
+    return [look.ocd ? "Tidy tiles" : "Loose pile", idle ? `starts by itself after ${plural(idle, "minute")}` : "only starts when opened",
+      { random: "random order", ordered: "oldest to newest", weighted: "random, some more often" }[order]].join(" · ");
+  }
+
   /* --- administrators --- */
-  /* Displays are set up in Home Assistant's own settings, under the integration's Configure button. */
+  /* Screens are set up in Home Assistant's own settings, under the integration's Configure button. */
   displays(parent) {
-    this.el("p", "Add displays and set how each one looks and plays under Settings > Devices & services > Mantelpiece > Configure.", parent, { class: "dim" });
-    this.button("Open display settings", this.el("div", null, parent, { class: "buttons" }), () => {
+    this.el("p", "Screens are added and set up in Home Assistant: Settings > Devices & services > Mantelpiece > Configure.", parent, { class: "dim" });
+    this.button("Open screen settings", this.el("div", null, parent, { class: "buttons" }), () => {
       history.pushState(null, "", "/config/integrations/integration/mantelpiece");
       window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
     });
@@ -413,7 +442,7 @@ class MantelpiecePanel extends HTMLElement {
     const kinds = KINDS.filter((k) => k.admin).map((k) => [k, k.ready(d)]), ready = kinds.filter(([, n]) => n);
     this.el("p", "Only administrators see this page. Work down the steps, and come back whenever something changes.", page, { class: "dim" });
 
-    let box = this.fold("setup:screens", "Displays", screens ? plural(screens, "screen") : "Which displays show photos, and how", !screens, page, ["1", screens > 0]);
+    let box = this.fold("setup:screens", "Screens", screens ? plural(screens, "screen") : "Which screens show photos, and how", !screens, page, ["1", screens > 0]);
     this.displays(box);
 
     box = this.fold("setup:sources", "Allow places photos come from", ready.length ? ready.map(([k]) => k.name).join(", ") : "Add a server or a folder", screens > 0 && !ready.length, page, ["2", ready.length > 0]);

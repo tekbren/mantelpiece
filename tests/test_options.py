@@ -31,6 +31,7 @@ for name in ("aiohttp", "homeassistant", "homeassistant.auth", "homeassistant.co
 sys.modules["homeassistant"].config_entries = types.SimpleNamespace(OptionsFlow=Flow)
 sys.modules["homeassistant"].helpers = sys.modules["homeassistant.helpers"]
 sys.modules["homeassistant.helpers"].selector = MagicMock()
+sys.modules["homeassistant.data_entry_flow"] = types.SimpleNamespace(section=lambda schema, options=None: schema)
 
 # only the two modules under test: the package itself needs a running Home Assistant
 package = types.ModuleType("mantelpiece")
@@ -71,6 +72,20 @@ class Configure(unittest.TestCase):
         screen = self.hub.data["screens"]["s"]
         self.assertEqual((screen["name"], screen["owner"], screen["look"]), ("Kitchen", None, {"ocd": False, "crop": 40}))
         self.assertEqual(screen["play"], {"order": "random", "weight": "newest", "no_repeat": True})
+
+    def test_folded_groups_and_the_look_are_read(self):
+        self.run_step("add_display", {"user": "s", "name": "Kitchen"})
+        self.run_step("settings", {"name": "Kitchen", "owner": "everyone", "style": "tiles", "idle": 0.0,
+                                   "picture": {"crop": 40.0}, "tiles": {"gap": 4.0}, "order_of_photos": {"order": "ordered"}})
+        screen = self.hub.data["screens"]["s"]
+        self.assertEqual(screen["look"], {"ocd": True, "idle": 0, "crop": 40, "gap": 4})
+        self.assertEqual(screen["play"]["order"], "ordered")
+
+    def test_the_form_says_when_there_is_nothing_to_show(self):
+        self.run_step("add_display", {"user": "s", "name": ""})
+        self.assertIn("Nothing to show yet", self.run_step("settings")["description_placeholders"]["status"])
+        self.hub.data["albums"]["dir:1"] = {"owner": "p", "screens": ["s"]}
+        self.assertEqual(self.run_step("settings")["description_placeholders"]["status"], "1 album turned on for this screen.")
 
     def test_someone_with_accounts_is_not_made_a_display(self):
         self.hub.data["accounts"]["a"] = {"user": "p"}

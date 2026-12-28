@@ -6,7 +6,7 @@ Words used here: a **screen** is a Home Assistant user that a display signs in a
 
 1. Install and add the integration (see the [README](../README.md#install)).
 2. Make a Home Assistant user **without administrator rights** for each display, for example "Fridge", and sign the display in as it.
-3. **Add each display:** Settings > Devices & services > Mantelpiece > **Configure** > Add a display. Pick its user, then set how it looks and plays.
+3. **Add each screen:** Settings > Devices & services > Mantelpiece > **Configure** > Add a screen. Pick its user, then set how it looks and plays.
 4. **Allow places photos come from:** add at least one of the kinds below, on the **Set up** page of Mantelpiece in the sidebar (only administrators see it). Photo servers can also be added under Configure.
 5. **Say whose each shared album is:** on the same page. Only needed for folders and a household account.
 
@@ -35,25 +35,29 @@ accounts, ticks and approved sources.**
 1. Sign in to Home Assistant as yourself and open **Mantelpiece**.
 2. Tap **Connect your photos**. On the **Synology Photos** card, pick the server and type your user name, password and
    two-factor code if you use one. You can add more than one account.
-3. Under **My albums**, tap an album and turn on the screens that may show it.
+3. Under **My albums**, each album has a button for every screen. Tap one to show the album there; tap again to take it off.
 
 ![My albums, as one person sees it](images/page-person.png)
 
 Only albums you made yourself are listed; albums other people shared with you are left out. Changes save by themselves.
 
 **Shared Space.** If your photos are in Synology Photos' Shared Space, open **Connections** and set **Photos from** to **Shared Space** for that account. You then get one source, called Shared Space, holding every photo the account is allowed to see there. Limit what the account can see in Synology Photos. Switching forgets the screen choices made for that account's albums.
-Under **Screens** you can see what you are showing where. The person a display belongs to can choose its play order there.
+Under **Screens** you can see what you are showing where. The person a screen belongs to can choose its play order there.
 
 Google Drive, OneDrive and signing in to a network share with your own password are on the **Connections** page as "Not
 available yet".
 
-## Display settings
+## Screen settings
 
-Administrators set up each display under **Settings > Devices & services > Mantelpiece > Configure**. What is set there wins over the options on the dashboard card below, and reaches the display with its next photo. **How much of a photo may be cut off** runs from 100% (fill the frame) to 0% (show the whole photo).
+Administrators set up each screen under **Settings > Devices & services > Mantelpiece > Configure > Change a screen**. What is set there wins over the options on the dashboard card below. The everyday choices are at the top; the rest is in folded groups.
+
+**Start the photos when left alone for** (5 minutes unless changed, 0 = never): after that long with no touch or key, the photos cover whatever page the screen is on, and a tap closes them. It needs no card, only that the screen's user is signed in and at least one album is turned on for it. Touches inside a web page embedded in a dashboard are not seen, so such a page can be covered while someone is using it. The photos then run until touched.
+
+**How much of a photo may be cut off** runs from 100% (fill the frame) to 0% (show the whole photo).
 
 ## 3. Put it on a screen
 
-Add this card to the dashboard the screen's user sees. A view of its own in **panel** layout fills the screen.
+Auto-start needs nothing on the dashboard. To have photos on a page all the time, add this card to the dashboard the screen's user sees. A view of its own in **panel** layout fills the screen.
 
 ```yaml
 type: custom:mantelpiece-card
