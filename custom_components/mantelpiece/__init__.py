@@ -403,9 +403,12 @@ async def ws_space(hass, connection, msg):
     if msg["space"] == "shared":
         try:
             await hub.signed_in(ident, lambda nas: nas.check_shared())
-        except Exception:  # noqa: BLE001
+        except Exception as err:  # noqa: BLE001
+            code = getattr(err, "code", None)     # only the number: nothing that was typed
+            _LOGGER.warning("The Shared Space could not be opened (Synology error %s)", code)
             return connection.send_error(msg["id"], "no_shared_space",
-                                         "This account cannot open the Shared Space. Check Synology Photos allows it, then try again.")
+                                         "This account cannot open the Shared Space. Check Synology Photos allows it, then try again."
+                                         + (f" (Synology error {code})" if code else ""))
     if ident not in hub.data["accounts"]:
         return connection.send_error(msg["id"], "invalid_account", "That account has been removed")
     hub.data["accounts"][ident]["space"] = msg["space"]

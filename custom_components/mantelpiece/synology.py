@@ -11,6 +11,7 @@ REFUSED = {400, 401, 402, 403, 404, 406, 407, 408, 409, 410}     # the sign-in i
 PICTURES = {"image/jpeg", "image/png", "image/webp", "image/gif"}
 MAX_PICTURE = 40 * 1024 * 1024
 MAX_ITEMS = 50000
+MAX_FOLDERS = 3000
 
 
 class SynologyError(Exception):
@@ -96,17 +97,51 @@ class Synology:
         found = await self._all({"api": "SYNO.Foto.Browse.Album", "version": "1", "method": "list"}, 100)
         return {str(a["id"]): {"name": a.get("name", str(a["id"])), "album_id": a["id"]} for a in found if a.get("id") is not None}
 
+    async def _folders(self, parent=None):
+        which = {} if parent is None else {"id": str(parent)}
+        return await self._all({"api": "SYNO.FotoTeam.Browse.Folder", "version": "1", "method": "list"} | which, 500)
+
     async def check_shared(self):
         """Raises SynologyError if the account cannot use the Shared Space."""
-        await self._call({"api": "SYNO.FotoTeam.Browse.Item", "version": "1", "method": "list", "offset": "0", "limit": "1"})
+        await self._folders()
+
+    async def _items(self, which, space="Foto"):
+        return await self._all({"api": f"SYNO.{space}.Browse.Item", "version": "1", "method": "list",
+                                 "additional": json.dumps(["thumbnail"])} | which, 1000)
+
+    async def _shared_items(self):
+        """Folder by folder: an account that does not manage the Shared Space may not ask for all of it at once."""
+        items, waiting, done, refused = [], [f["id"] for f in await self._folders()], set(), None
+        while waiting and len(done) < MAX_FOLDERS and len(items) < MAX_ITEMS:
+            folder = waiting.pop(0)
+            if folder in done:
+                continue
+            done.add(folder)
+            # a folder on the way to an allowed one can be listed but not read, so each call may fail by itself
+            try:
+                items += await self._items({"folder_id": str(folder)}, "FotoTeam")
+            except SignInRefused:
+                raise
+            except SynologyError as err:
+                refused = err
+            try:
+                waiting += [f["id"] for f in await self._folders(folder)]
+            except SignInRefused:
+                raise
+            except SynologyError as err:
+                refused = err
+        if refused and not items:
+            raise refused
+        return items
 
     async def photos(self, passphrase=None, album_id=None, shared=False):
         """The photos of one album, or with shared=True everything this account may see in the Shared Space."""
-        which = {} if shared else {"passphrase": passphrase} if passphrase else {"album_id": str(album_id)}
-        items = await self._all({"api": f"SYNO.{'FotoTeam' if shared else 'Foto'}.Browse.Item", "version": "1", "method": "list",
-                                 "additional": json.dumps(["thumbnail"])} | which, 1000)
+        if shared:
+            items = await self._shared_items()
+        else:
+            items = await self._items({"passphrase": passphrase} if passphrase else {"album_id": str(album_id)})
         out = []
-        for item in items:
+        for item in items[:MAX_ITEMS]:
             thumb = (item.get("additional") or {}).get("thumbnail") or {}
             if item.get("type") in ("photo", "live", "live_photo") and thumb.get("cache_key"):
                 out.append(((thumb.get("unit_id", item["id"]), thumb["cache_key"]), item.get("time", 0)))     # (reference, taken)

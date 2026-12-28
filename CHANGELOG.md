@@ -1,5 +1,9 @@
 # Changes
 
+## 0.5.1
+
+- Shared Space now works for an account that may see only some folders. It is read folder by folder, and a refusal shows Synology's error number.
+
 ## 0.5.0
 
 - Each Synology account can now read either its own albums or the **Shared Space**. Switch it on the Connections page. With Shared Space, everything that account is allowed to see there is one source.

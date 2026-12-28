@@ -22,18 +22,23 @@ class Listing(unittest.TestCase):
         self.assertEqual(asyncio.run(nas.albums()), {"7": {"name": "Holiday", "passphrase": "abc"}})
         self.assertEqual(asyncio.run(nas.photos("abc")), [((5, "5_1"), 100)])
 
-    def test_the_shared_space_has_its_own_calls(self):
+    def test_the_shared_space_is_read_folder_by_folder(self):
         nas = synology.Synology(None, "https://nas", "u", "p")
+        tree = {None: [{"id": 2}], "2": [{"id": 3}], "3": []}
         asked = []
 
         async def fake(params, limit):
             asked.append(params)
+            if params["api"] == "SYNO.FotoTeam.Browse.Folder":
+                return tree[params.get("id")]
+            self.assertEqual(params["api"], "SYNO.FotoTeam.Browse.Item")
+            if params["folder_id"] == "2":     # only on the way to the folder that is allowed
+                raise synology.SynologyError(801)
             return [{"id": 7, "type": "photo", "time": 5, "additional": {"thumbnail": {"unit_id": 7, "cache_key": "7_1"}}}]
 
         nas._all = fake
         self.assertEqual(asyncio.run(nas.photos(shared=True)), [((7, "7_1"), 5)])
-        self.assertEqual(asked[0]["api"], "SYNO.FotoTeam.Browse.Item")
-        self.assertNotIn("album_id", asked[0])
+        self.assertTrue(all("folder_id" in p for p in asked if p["api"].endswith("Item")))
 
 
 class Reply:
