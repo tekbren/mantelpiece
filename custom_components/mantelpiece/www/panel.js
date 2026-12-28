@@ -43,6 +43,7 @@ dialog { width: min(440px, calc(100vw - 32px)); padding: 24px; border: 0; border
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }`;
 const ORDERS = [["random", "Random: a surprise each time"], ["ordered", "In order: oldest to newest"], ["weighted", "Random, but show some more often"]];
 const WEIGHTS = [["newest", "Newer photos"], ["on_this_day", "Photos from around this day in other years"], ["albums_equal", "Every album equally, big or small"]];
+const SPACES = [["private", "My own albums"], ["shared", "Shared Space"]];
 const why = (e) => e?.message || "That did not work. Check your connection and try again.";
 const plural = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
 const risk = (url, verify) => /^\s*http:/i.test(url) ? "Not encrypted: passwords cross your network in the clear. Use an https address if you can."
@@ -344,6 +345,11 @@ class MantelpiecePanel extends HTMLElement {
       this.button("Remove", row, async () => {
         if (await this.ask(`Remove ${a.username}?`, "Its albums stop showing, your choices for them are forgotten and the stored password is deleted. Your photos are not touched.", "Remove account")) this.act("account", { remove: a.id }, { busy: "Removing…", done: "Account removed" });
       }, "plain", `Remove ${a.username}${name ? ` on ${name}` : ""}`);
+      this.choose(`s:${a.id}`, `Photos from (${a.username})`, SPACES, a.space, card, async (space) => {
+        if (space === a.space) return;
+        if (await this.ask("Change where photos come from?", "Screen choices for this account's current albums are forgotten. Your photos are not touched.", "Change")) this.act("space", { account: a.id, space }, { busy: "Changing…", done: "Changed. Now pick where it shows, under My albums." });
+        else this.load();
+      });
     }
     if (screen) return;
     if (!servers.length) {

@@ -43,6 +43,8 @@ accounts, ticks and approved sources.**
 ![My albums, as one person sees it](images/page-person.png)
 
 Only albums you made yourself are listed; albums other people shared with you are left out. Changes save by themselves.
+
+**Shared Space.** If your photos are in Synology Photos' Shared Space, open **Connections** and set **Photos from** to **Shared Space** for that account. You then get one source, called Shared Space, holding every photo the account is allowed to see there. Limit what the account can see in Synology Photos. Switching forgets the screen choices made for that account's albums.
 Under **Screens** you can see what you are showing where, and choose the play order for a screen of your own.
 
 Google Drive, OneDrive and signing in to a network share with your own password are on the **Connections** page as "Not

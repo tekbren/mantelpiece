@@ -131,7 +131,11 @@ class Hub:
         for ident, account in list(self.data["accounts"].items()):
             prefix = f"acc:{ident}"
             try:
-                albums = await self.signed_in(ident, lambda nas: nas.own_albums())
+                if account.get("space") == "shared":     # one source: whatever the account may see there
+                    await self.signed_in(ident, lambda nas: nas.check_shared())
+                    albums = {"shared": {"name": "Shared Space", "shared": True}}
+                else:
+                    albums = await self.signed_in(ident, lambda nas: nas.own_albums())
                 found |= {f"{prefix}:{k}": {**v, "fixed": account["user"]} for k, v in albums.items()}
             except Exception:  # noqa: BLE001
                 _LOGGER.debug("Account %s not reachable", ident, exc_info=True)
@@ -149,7 +153,7 @@ class Hub:
         if key.startswith("dir:"):
             return await self.hass.async_add_executor_job(folder.photos, album["folder"])
         if key.startswith("acc:"):
-            return await self.signed_in(key.split(":")[1], lambda nas: nas.photos(album_id=album["album_id"]), LIST_WAIT)
+            return await self.signed_in(key.split(":")[1], lambda nas: nas.photos(album_id=album.get("album_id"), shared=album.get("shared", False)), LIST_WAIT)
         return await self.signed_in(None, lambda nas: nas.photos(album["passphrase"]), LIST_WAIT)
 
     async def next_photo(self, screen_id):
@@ -194,7 +198,7 @@ class Hub:
         if key.startswith("dir:"):
             return await self.hass.async_add_executor_job(folder.read, ref, album["folder"])
         if key.startswith("acc:"):
-            return await self.signed_in(key.split(":")[1], lambda nas: nas.image(None, ref))
+            return await self.signed_in(key.split(":")[1], lambda nas: nas.image(None, ref, album.get("shared", False)))
         return await self.signed_in(None, lambda nas: nas.image(album["passphrase"], ref))
 
 
@@ -245,7 +249,7 @@ async def ws_get(hass, connection, msg):
             **({"count": sum(a["server"] == i for a in hub.data["accounts"].values())} if me.is_admin else {})}
         for i, s in hub.data["servers"].items()}
     accounts = [{"id": i, "server": a["server"], "username": a["username"], "down": f"acc:{i}" in hub.down,
-                 "refused": bool(a.get("refused"))}     # never the password
+                 "refused": bool(a.get("refused")), "space": a.get("space", "private")}     # never the password
                 for i, a in hub.data["accounts"].items() if a["user"] == me.id]
     users = [{"id": u.id, "name": u.name} for u in await hass.auth.async_get_users() if not u.system_generated] if me.is_admin else []
     connection.send_result(msg["id"], {"me": me.id, "admin": me.is_admin, "screens": screens, "albums": albums, "users": users,
@@ -380,8 +384,31 @@ async def ws_account(hass, connection, msg):
         same = [i for i, a in hub.data["accounts"].items() if (a["user"], a["server"], a["username"]) == (me.id, msg["server"], msg["username"])]
         ident = same[0] if same else uuid.uuid4().hex[:8]     # signing in again keeps the albums' ticks
         hub.data["accounts"][ident] = {"user": me.id, "server": msg["server"], "username": msg["username"],
-                                       "password": msg["password"], "device_id": client.device_id}
+                                       "password": msg["password"], "device_id": client.device_id,
+                                       "space": hub.data["accounts"].get(ident, {}).get("space", "private")}
         hub.clients[ident] = client
+    await hub.save()
+    await hub.refresh(force=True)
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command({vol.Required("type"): "mantelpiece/space", vol.Required("account"): str,
+                                  vol.Required("space"): vol.In(("private", "shared"))})
+@websocket_api.async_response
+async def ws_space(hass, connection, msg):
+    """Which part of Synology Photos your own account reads: its albums, or the Shared Space."""
+    hub, ident = hass.data[DOMAIN], msg["account"]
+    if hub.data["accounts"].get(ident, {}).get("user") != connection.user.id:
+        return connection.send_error(msg["id"], "unauthorized", "not your account")
+    if msg["space"] == "shared":
+        try:
+            await hub.signed_in(ident, lambda nas: nas.check_shared())
+        except Exception:  # noqa: BLE001
+            return connection.send_error(msg["id"], "no_shared_space",
+                                         "This account cannot open the Shared Space. Check Synology Photos allows it, then try again.")
+    if ident not in hub.data["accounts"]:
+        return connection.send_error(msg["id"], "invalid_account", "That account has been removed")
+    hub.data["accounts"][ident]["space"] = msg["space"]
     await hub.save()
     await hub.refresh(force=True)
     connection.send_result(msg["id"])
@@ -409,10 +436,10 @@ async def async_setup_entry(hass, entry):
         await hass.http.async_register_static_paths([StaticPathConfig("/mantelpiece_static", str(Path(__file__).parent / "www"), False)])
         frontend.add_extra_js_url(hass, "/mantelpiece_static/mantelpiece-card.js?v=1")
         hass.http.register_view(PhotoView())
-        for command in (ws_next, ws_get, ws_show, ws_owner, ws_screen, ws_folder, ws_play, ws_server, ws_account):
+        for command in (ws_next, ws_get, ws_show, ws_owner, ws_screen, ws_folder, ws_play, ws_server, ws_account, ws_space):
             websocket_api.async_register_command(hass, command)
     await panel_custom.async_register_panel(hass, webcomponent_name="mantelpiece-panel", frontend_url_path="mantelpiece",
-                                            module_url="/mantelpiece_static/panel.js?v=4", sidebar_title="Mantelpiece",
+                                            module_url="/mantelpiece_static/panel.js?v=5", sidebar_title="Mantelpiece",
                                             sidebar_icon="mdi:image-multiple", require_admin=False, config={})
     return True
 

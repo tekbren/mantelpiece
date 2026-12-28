@@ -1,5 +1,9 @@
 # Changes
 
+## 0.5.0
+
+- Each Synology account can now read either its own albums or the **Shared Space**. Switch it on the Connections page. With Shared Space, everything that account is allowed to see there is one source.
+
 ## 0.4.0
 
 A new Mantelpiece page, made for phones as well as computers.

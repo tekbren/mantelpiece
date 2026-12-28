@@ -22,7 +22,7 @@ administrator has to add the server with "Check the certificate" turned off. Rep
 (Control Panel > Security > Protection).
 
 **My albums do not appear.**
-Only albums you made in Synology Photos are used, not ones shared with you. The list refreshes every 10 minutes, or when the page is opened or its refresh button is tapped.
+Only albums you made in Synology Photos are used, not ones shared with you, unless you switch the account to Shared Space on the Connections page. The list refreshes every 10 minutes, or when the page is opened or its refresh button is tapped.
 
 **"Not reachable" or a red cross on the screen.**
 A server did not answer. Your ticks are kept. Signing in again with the same user name also keeps them.

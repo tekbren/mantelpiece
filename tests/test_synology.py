@@ -22,6 +22,19 @@ class Listing(unittest.TestCase):
         self.assertEqual(asyncio.run(nas.albums()), {"7": {"name": "Holiday", "passphrase": "abc"}})
         self.assertEqual(asyncio.run(nas.photos("abc")), [((5, "5_1"), 100)])
 
+    def test_the_shared_space_has_its_own_calls(self):
+        nas = synology.Synology(None, "https://nas", "u", "p")
+        asked = []
+
+        async def fake(params, limit):
+            asked.append(params)
+            return [{"id": 7, "type": "photo", "time": 5, "additional": {"thumbnail": {"unit_id": 7, "cache_key": "7_1"}}}]
+
+        nas._all = fake
+        self.assertEqual(asyncio.run(nas.photos(shared=True)), [((7, "7_1"), 5)])
+        self.assertEqual(asked[0]["api"], "SYNO.FotoTeam.Browse.Item")
+        self.assertNotIn("album_id", asked[0])
+
 
 class Reply:
     def __init__(self, status=200, body=None, kind="application/json", data=b""):

@@ -41,6 +41,12 @@ class Nas:
             raise OSError
         return {"1": {"name": f"{self.user}'s holiday", "album_id": 1}}
 
+    shared_ok = True
+
+    async def check_shared(self):
+        if not Nas.shared_ok:
+            raise RuntimeError("801")
+
 
 class Store:
     async def async_save(self, data):
@@ -276,6 +282,36 @@ class Accounts(unittest.TestCase):
             found, offline, total = asyncio.run(self.hub.next_photo("fridge"))
             self.assertEqual((found, offline, total), (None, 1, 1))
         self.assertEqual(len(asked), 1)
+
+
+class SharedSpace(unittest.TestCase):
+    def test_only_the_owner_switches_and_the_source_changes(self):
+        async def go():
+            hub = m.Hub.__new__(m.Hub)
+            hub.data, hub.store, hub.closed, hub.lists, hub.down = m.rules.empty(), Store(), False, {}, set()
+            hub.nas, hub.refused, hub.lock, hub.synced = None, False, None, 0
+            hub.clients = {"a1": Nas(None, "", "kit", PASSWORD)}
+            hub.data["accounts"]["a1"] = {"user": "u1", "server": "s", "username": "kit", "password": PASSWORD}
+            hass = types.SimpleNamespace(data={m.DOMAIN: hub})
+
+            async def switch(user, space):
+                connection = Connection(user)
+                await m.ws_space(hass, connection, {"id": 1, "account": "a1", "space": space})
+                return connection.error
+
+            await hub.refresh(force=True)
+            self.assertEqual(list(hub.data["albums"]), ["acc:a1:1"])
+            self.assertEqual(await switch("someone else", "shared"), "unauthorized")
+            Nas.shared_ok = False
+            self.assertEqual(await switch("u1", "shared"), "no_shared_space")
+            self.assertEqual(list(hub.data["albums"]), ["acc:a1:1"])
+            Nas.shared_ok = True
+            self.assertIsNone(await switch("u1", "shared"))
+            self.assertEqual(list(hub.data["albums"]), ["acc:a1:shared"])
+            self.assertEqual(hub.data["albums"]["acc:a1:shared"]["owner"], "u1")
+            self.assertIsNone(await switch("u1", "private"))
+            self.assertEqual(list(hub.data["albums"]), ["acc:a1:1"])
+        asyncio.run(go())
 
 
 if __name__ == "__main__":

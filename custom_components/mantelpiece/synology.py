@@ -96,9 +96,14 @@ class Synology:
         found = await self._all({"api": "SYNO.Foto.Browse.Album", "version": "1", "method": "list"}, 100)
         return {str(a["id"]): {"name": a.get("name", str(a["id"])), "album_id": a["id"]} for a in found if a.get("id") is not None}
 
-    async def photos(self, passphrase=None, album_id=None):
-        which = {"passphrase": passphrase} if passphrase else {"album_id": str(album_id)}
-        items = await self._all({"api": "SYNO.Foto.Browse.Item", "version": "1", "method": "list",
+    async def check_shared(self):
+        """Raises SynologyError if the account cannot use the Shared Space."""
+        await self._call({"api": "SYNO.FotoTeam.Browse.Item", "version": "1", "method": "list", "offset": "0", "limit": "1"})
+
+    async def photos(self, passphrase=None, album_id=None, shared=False):
+        """The photos of one album, or with shared=True everything this account may see in the Shared Space."""
+        which = {} if shared else {"passphrase": passphrase} if passphrase else {"album_id": str(album_id)}
+        items = await self._all({"api": f"SYNO.{'FotoTeam' if shared else 'Foto'}.Browse.Item", "version": "1", "method": "list",
                                  "additional": json.dumps(["thumbnail"])} | which, 1000)
         out = []
         for item in items:
@@ -107,11 +112,11 @@ class Synology:
                 out.append(((thumb.get("unit_id", item["id"]), thumb["cache_key"]), item.get("time", 0)))     # (reference, taken)
         return out
 
-    async def image(self, passphrase, photo):
+    async def image(self, passphrase, photo, shared=False):
         unit, key = photo
         if not self._sid:
             await self.login()
-        params = {"api": "SYNO.Foto.Thumbnail", "version": "2", "method": "get", "id": str(unit),
+        params = {"api": f"SYNO.{'FotoTeam' if shared else 'Foto'}.Thumbnail", "version": "2", "method": "get", "id": str(unit),
                   "cache_key": json.dumps(str(key)), "type": json.dumps("unit"), "size": json.dumps("xl")}
         if passphrase:
             params["passphrase"] = passphrase
