@@ -36,6 +36,13 @@ class Nas:
     async def logout(self):
         Nas.signed_out += 1
 
+    shared_with = {}     # albums other people shared with the account
+
+    async def albums(self):
+        if not Nas.up:
+            raise OSError
+        return dict(Nas.shared_with)
+
     async def own_albums(self):
         if not Nas.up:
             raise OSError
@@ -106,6 +113,15 @@ class Accounts(unittest.TestCase):
         self.assertEqual(self.send(m.ws_account, "alex", server="nosuch", username="a", password=PASSWORD).error, "invalid_account")
         self.assertEqual(self.join("alex", "wrong").error, "cannot_connect")
         self.assertEqual(self.hub.data["accounts"], {})
+
+    def test_albums_shared_with_an_account_are_listed_and_the_pass_phrase_stays_on_the_server(self):
+        Nas.shared_with = {"9": {"name": "Grandma's", "passphrase": "open-sesame"}}
+        self.addCleanup(setattr, Nas, "shared_with", {})
+        self.assertIsNone(self.join("alex").error)
+        mine = self.send(m.ws_get, "alex").result
+        self.assertEqual(sorted((a["name"], a["owner"], a["screens"]) for a in mine["albums"]),
+                         [("Grandma's", "alex", []), ("alex's holiday", "alex", [])])
+        self.assertNotIn("open-sesame", str(mine))
 
     def test_albums_belong_to_the_person_and_stay_private(self):
         self.assertIsNone(self.join("alex").error)

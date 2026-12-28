@@ -135,7 +135,8 @@ class Hub:
                     await self.signed_in(ident, lambda nas: nas.check_shared())
                     albums = {"shared": {"name": "Shared Space", "shared": True}}
                 else:
-                    albums = await self.signed_in(ident, lambda nas: nas.own_albums())
+                    albums = await self.signed_in(ident, lambda nas: nas.albums())     # shared with this account
+                    albums |= await self.signed_in(ident, lambda nas: nas.own_albums())
                 found |= {f"{prefix}:{k}": {**v, "fixed": account["user"]} for k, v in albums.items()}
             except Exception:  # noqa: BLE001
                 _LOGGER.debug("Account %s not reachable", ident, exc_info=True)
@@ -153,7 +154,7 @@ class Hub:
         if key.startswith("dir:"):
             return await self.hass.async_add_executor_job(folder.photos, album["folder"])
         if key.startswith("acc:"):
-            return await self.signed_in(key.split(":")[1], lambda nas: nas.photos(album_id=album.get("album_id"), shared=album.get("shared", False)), LIST_WAIT)
+            return await self.signed_in(key.split(":")[1], lambda nas: nas.photos(album.get("passphrase"), album.get("album_id"), album.get("shared", False)), LIST_WAIT)
         return await self.signed_in(None, lambda nas: nas.photos(album["passphrase"]), LIST_WAIT)
 
     async def next_photo(self, screen_id):
@@ -198,7 +199,7 @@ class Hub:
         if key.startswith("dir:"):
             return await self.hass.async_add_executor_job(folder.read, ref, album["folder"])
         if key.startswith("acc:"):
-            return await self.signed_in(key.split(":")[1], lambda nas: nas.image(None, ref, album.get("shared", False)))
+            return await self.signed_in(key.split(":")[1], lambda nas: nas.image(album.get("passphrase"), ref, album.get("shared", False)))
         return await self.signed_in(None, lambda nas: nas.image(album["passphrase"], ref))
 
 

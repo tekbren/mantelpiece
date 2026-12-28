@@ -1,5 +1,9 @@
 # Changes
 
+## 0.5.2
+
+- Your own connected account now lists the albums shared with it, not only the albums it made.
+
 ## 0.5.1
 
 - Shared Space now works for an account that may see only some folders. It is read folder by folder, and a refusal shows Synology's error number.
