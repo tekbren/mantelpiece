@@ -1,5 +1,16 @@
 # Changes
 
+## 0.7.1
+
+Fixes to auto-start and the new pages, from a review of 0.7.0:
+
+- Photos that are up now close when the last album is turned off or auto-start is set to 0 (0.7.0 could leave a black screen), and when a dialog or popup opens.
+- A small photo card on a dashboard no longer stops auto-start, and nor does a page that changes by itself.
+- A swipe closes the photos as well as a tap. A screen just woken waits the full time again.
+- Far fewer questions to the server from pages that are in use or are not screens.
+- The clock no longer stands still while the screen is full.
+- The album buttons mark shared screens, and **Screens** says when one has nothing to show.
+
 ## 0.7.0
 
 - A screen now starts its photos by itself when left alone, on whatever page it is showing. Set the minutes per screen under **Configure** (5 by default, 0 = never). A tap closes them. It starts only when at least one album is turned on for that screen.

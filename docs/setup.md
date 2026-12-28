@@ -51,7 +51,7 @@ available yet".
 
 Administrators set up each screen under **Settings > Devices & services > Mantelpiece > Configure > Change a screen**. What is set there wins over the options on the dashboard card below. The everyday choices are at the top; the rest is in folded groups.
 
-**Start the photos when left alone for** (5 minutes unless changed, 0 = never): after that long with no touch or key, the photos cover whatever page the screen is on, and a tap closes them. It needs no card, only that the screen's user is signed in and at least one album is turned on for it. Touches inside a web page embedded in a dashboard are not seen, so such a page can be covered while someone is using it. The photos then run until touched.
+**Start the photos when left alone for** (5 minutes unless changed, 0 = never): after that long with no touch or key, the photos cover whatever page the screen is on, and a tap closes them. It needs no card, only that the screen's user is signed in and at least one album is turned on for it. Touches inside a web page embedded in a dashboard are not seen, so such a page can be covered while someone is using it. A dialog or popup closes the photos, and they wait while one is open; alerts drawn inside a card are not noticed. The photos otherwise run until touched.
 
 **How much of a photo may be cut off** runs from 100% (fill the frame) to 0% (show the whole photo).
 

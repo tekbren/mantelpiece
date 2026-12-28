@@ -62,30 +62,51 @@ test("a picture is cut no more than allowed", () => {
 });
 
 /* a page with just enough on it for the idle watcher */
-function room(minutes, { cards = 0, hidden = false } = {}) {
-  const heard = {}, body = [], clock = { t: 0 };
+function room(minutes, { cards = [], hidden = false, screen = true } = {}) {
+  const heard = {}, seen = {}, body = [], dialogs = [], asked = [], clock = { t: 0 }, said = { minutes, screen };
   const make = () => ({ style: {}, on: {}, kids: [], setAttribute() {}, setConfig(c) { this.config = c; }, addEventListener(t, f) { this.on[t] = f; }, append(x) { this.kids.push(x); }, remove() { body.splice(body.indexOf(this), 1); } });
-  const hass = { states: { "weather.home": {} }, callWS: async () => ({ minutes }) };
-  const doc = { hidden, createElement: make, querySelector: () => ({ hass }), body: { append: (x) => body.push(x) } };
-  Card.live.clear(); for (let i = 0; i < cards; i++) Card.live.add({});
-  const tick = Card.autostart({ addEventListener: (t, f) => { heard[t] = f; } }, doc, () => clock.t);
-  return { tick, heard, body, clock, at: async (s) => { clock.t = s * 1000; await tick(); } };
+  const hass = { states: { "weather.home": {} }, callWS: async () => { asked.push(clock.t); return said; } };
+  const doc = { hidden, createElement: make, querySelector: () => ({ hass }), querySelectorAll: () => [{ shadowRoot: { querySelectorAll: () => dialogs } }], body: { append: (x) => body.push(x) }, addEventListener: (t, f) => { seen[t] = f; } };
+  Card.live.clear(); for (const [width, height] of cards) Card.live.add({ getBoundingClientRect: () => ({ width, height }) });
+  const win = { innerWidth: 500, innerHeight: 900, addEventListener: (t, f) => { heard[t] = f; }, setTimeout: (f) => f() };
+  const tick = Card.autostart(win, doc, () => clock.t);
+  return { tick, heard, seen, body, clock, dialogs, asked, said, at: async (s) => { clock.t = s * 1000; await tick(); } };
 }
-test("left alone for the set time the photos start, and a tap closes them for another full wait", async () => {
+test("left alone for the set time the photos start, and a tap or a swipe closes them for another full wait", async () => {
   const r = room(5);
   await r.at(0); await r.at(299); assert.equal(r.body.length, 0);
   await r.at(300); assert.equal(r.body.length, 1); assert.equal(r.body[0].kids[0].config.weather_entity, "weather.home");
   r.body[0].on.click({ stopPropagation() {} }); assert.equal(r.body.length, 0);
   await r.at(599); assert.equal(r.body.length, 0);
   await r.at(600); assert.equal(r.body.length, 1);
+  r.body[0].on.pointerup(); assert.equal(r.body.length, 0);
 });
-test("a touch puts the start off; a page change or a key closes the photos", async () => {
+test("a touch or waking the screen puts the start off; a page change or a key closes the photos", async () => {
   const r = room(1);
   await r.at(0); r.clock.t = 50000; r.heard.pointerdown(); await r.at(100); assert.equal(r.body.length, 0);
   await r.at(110); assert.equal(r.body.length, 1);
   r.heard["location-changed"](); assert.equal(r.body.length, 0);
   await r.at(200); r.heard.keydown({ preventDefault() {}, stopPropagation() {} }); assert.equal(r.body.length, 0);
+  r.clock.t = 500000; r.seen.visibilitychange(); await r.at(530); assert.equal(r.body.length, 0);
 });
-test("never for 0 minutes, a hidden page, or when a photo card is already up", async () => {
-  for (const r of [room(0), room(1, { hidden: true }), room(1, { cards: 1 })]) { await r.at(0); await r.at(9999); assert.equal(r.body.length, 0); }
+test("a page that changes by itself still gets its photos", async () => {
+  const r = room(5);
+  for (let s = 0; s <= 300; s += 100) { await r.at(s); if (!r.body.length) r.heard["location-changed"](); }
+  assert.equal(r.body.length, 1);
+});
+test("never for 0 minutes, a hidden page, a dialog, or when photos already fill the screen; a small photo card is no bar", async () => {
+  const busy = room(1); busy.dialogs.push({ tagName: "DIALOG", open: true });
+  for (const r of [room(0), room(1, { hidden: true }), room(1, { cards: [[500, 900]] }), busy]) { await r.at(0); await r.at(9999); assert.equal(r.body.length, 0); }
+  const small = room(1, { cards: [[200, 150]] }); await small.at(0); await small.at(60); assert.equal(small.body.length, 1);
+});
+test("photos that are up go away when there is nothing left to show or a dialog opens", async () => {
+  const r = room(1); await r.at(60); assert.equal(r.body.length, 1);
+  r.said.minutes = 0; await r.at(125); assert.equal(r.body.length, 0);
+  const d = room(1); await d.at(60); d.dialogs.push({ tagName: "DIALOG", open: true }); await d.at(65); assert.equal(d.body.length, 0);
+});
+test("nothing is asked while the page is in use, and seldom for someone who is not a display", async () => {
+  const r = room(0, { screen: false });
+  await r.at(30); assert.equal(r.asked.length, 0);
+  for (let s = 60; s <= 600; s += 5) await r.at(s);
+  assert.equal(r.asked.length, 1);
 });

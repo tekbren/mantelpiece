@@ -242,7 +242,8 @@ async def ws_next(hass, connection, msg):
 @websocket_api.async_response
 async def ws_idle(hass, connection, msg):
     hub = hass.data.get(DOMAIN)
-    connection.send_result(msg["id"], {"minutes": rules.idle_minutes(hub.data, connection.user.id) if hub else 0})
+    me = connection.user.id
+    connection.send_result(msg["id"], {"minutes": rules.idle_minutes(hub.data, me) if hub else 0, "screen": bool(hub and me in hub.data["screens"])})
 
 
 @websocket_api.websocket_command({vol.Required("type"): "mantelpiece/get"})
@@ -252,7 +253,7 @@ async def ws_get(hass, connection, msg):
     await hub.refresh(max_age=MIN_GAP)
     albums = [{"key": k, "name": a["name"], "owner": a["owner"], "screens": a["screens"], "personal": bool(a.get("fixed"))}     # never the passphrase
               for k, a in hub.data["albums"].items() if a["owner"] == me.id or (me.is_admin and not a.get("fixed"))]
-    screens = {i: s for i, s in hub.data["screens"].items() if me.is_admin or s["owner"] in (None, me.id)}
+    screens = {i: {**s, "empty": not rules.visible(hub.data, i)} for i, s in hub.data["screens"].items() if me.is_admin or s["owner"] in (None, me.id)}
     servers = {} if me.id in hub.data["screens"] else {
         i: {"name": s["name"], "url": s["url"], "verify_ssl": s["verify_ssl"],
             **({"count": sum(a["server"] == i for a in hub.data["accounts"].values())} if me.is_admin else {})}
@@ -446,12 +447,12 @@ async def async_setup_entry(hass, entry):
     if first:
         hass.data[f"{DOMAIN}_registered"] = True
         await hass.http.async_register_static_paths([StaticPathConfig("/mantelpiece_static", str(Path(__file__).parent / "www"), False)])
-        frontend.add_extra_js_url(hass, "/mantelpiece_static/mantelpiece-card.js?v=3")
+        frontend.add_extra_js_url(hass, "/mantelpiece_static/mantelpiece-card.js?v=4")
         hass.http.register_view(PhotoView())
         for command in (ws_next, ws_idle, ws_get, ws_show, ws_owner, ws_screen, ws_folder, ws_play, ws_server, ws_account, ws_space):
             websocket_api.async_register_command(hass, command)
     await panel_custom.async_register_panel(hass, webcomponent_name="mantelpiece-panel", frontend_url_path="mantelpiece",
-                                            module_url="/mantelpiece_static/panel.js?v=7", sidebar_title="Mantelpiece",
+                                            module_url="/mantelpiece_static/panel.js?v=8", sidebar_title="Mantelpiece",
                                             sidebar_icon="mdi:image-multiple", require_admin=False, config={})
     return True
 

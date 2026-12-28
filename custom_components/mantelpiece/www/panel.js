@@ -311,8 +311,8 @@ class MantelpiecePanel extends HTMLElement {
         if (!shown) this.el("p", "Not showing anywhere", card, { class: "dim" });
         const chips = this.el("div", null, card, { class: "chips", role: "group", "aria-label": `Screens showing ${a.name}` });
         for (const [id, s] of screens) {
-          const on = a.screens.includes(id);
-          const chip = this.el("button", `${on ? "✓ " : ""}${s.name}`, chips, { type: "button", class: "chip", "aria-pressed": String(on), "data-k": `s:${a.key}:${id}` });
+          const on = a.screens.includes(id), name = s.owner ? s.name : `${s.name} (shared)`;
+          const chip = this.el("button", `${on ? "✓ " : ""}${name}`, chips, { type: "button", class: "chip", "aria-pressed": String(on), "data-k": `s:${a.key}:${id}` });
           chip.onclick = () => {
             const next = on ? a.screens.filter((x) => x !== id) : [...a.screens, id];
             this.act("show", { key: a.key, screens: next }, { apply: () => { a.screens = next; }, done: on ? `${a.name} no longer shows on ${s.name}` : `${a.name} now shows on ${s.name}` });
@@ -424,7 +424,7 @@ class MantelpiecePanel extends HTMLElement {
   /* How a screen is set, in one line. 5 minutes is the server's default. */
   summary(s) {
     const look = s.look || {}, idle = look.idle ?? 5, order = s.play?.order || "random";
-    return [look.ocd ? "Tidy tiles" : "Loose pile", idle ? `starts by itself after ${plural(idle, "minute")}` : "only starts when opened",
+    return [look.ocd ? "Tidy tiles" : "Loose pile", s.empty ? "nothing to show yet" : idle ? `starts by itself after ${plural(idle, "minute")}` : "only starts when opened",
       { random: "random order", ordered: "oldest to newest", weighted: "random, some more often" }[order]].join(" · ");
   }
 

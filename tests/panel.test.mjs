@@ -61,7 +61,7 @@ test("first time: a person is led to connect, signs in, and lands on the albums"
   await p.submit("account:password");
   assert.deepEqual(p.calls, [["account", { server: "s1", username: "pat", password: "s3cret", otp: "" }]]);
   assert.equal(box.value, "");
-  assert.match(p.text(), /Nearly there.*pat on NAS Beach Not showing anywhere Fridge/);
+  assert.match(p.text(), /Nearly there.*pat on NAS Beach Not showing anywhere Fridge \(shared\)/);
   assert.ok(!p.root.textContent.includes("s3cret"));
 });
 test("a refused sign-in keeps what was typed and says why; leaving the form wipes the password", async () => {
@@ -106,10 +106,11 @@ test("services without a connector are named in one line, with nothing to fill i
   assert.equal(p.root.all.filter((n) => n.attrs.class === "card").length, Panel.KINDS.filter((k) => !k.soon).length);
 });
 test("each screen says how it is set, and the settings button is there once", async () => {
-  const p = await open(admin({ screens: { f: { name: "Fridge", owner: null }, h: { name: "Hall", owner: null, look: { ocd: true, idle: 0 }, play: { order: "ordered" } } } }));
+  const p = await open(admin({ screens: { f: { name: "Fridge", owner: null }, h: { name: "Hall", owner: null, look: { ocd: true, idle: 0 }, play: { order: "ordered" } }, e: { name: "Empty", owner: null, empty: true } } }));
   await p.press("t:screens");
   assert.match(p.text(), /Loose pile · starts by itself after 5 minutes · random order/);
   assert.match(p.text(), /Tidy tiles · only starts when opened · oldest to newest/);
+  assert.match(p.text(), /Loose pile · nothing to show yet · random order/);
   assert.equal(p.root.all.filter((n) => n.attrs["data-k"] === "b:Open screen settings").length, 1);
 });
 test("ordinary people get no Set up area and no play order for shared screens", async () => {
