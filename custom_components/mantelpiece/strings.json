@@ -46,7 +46,7 @@
       },
       "settings": {
         "title": "{display}",
-        "description": "{status}\n\nChanges reach the screen within a minute.",
+        "description": "{status}\n\nThe Mantelpiece page in the sidebar has the same settings with explanations and a preview. Changes reach the screen within a minute.",
         "data": {
           "name": "Name",
           "owner": "Whose photos",

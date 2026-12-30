@@ -4,12 +4,12 @@ Family photos on the screens around your home, with Home Assistant. Each person 
 
 ![Tidy tiles on a portrait screen](docs/images/tidy.png)
 
-> **Early version (0.4).** The display, the sharing rules and the account handling have automated tests. **The Synology
+> **Early version (0.8).** The display, the sharing rules and the account handling have automated tests. **The Synology
 > connector has never run against a real NAS.** Expect problems, and please [report them](https://github.com/tekbren/mantelpiece/issues).
 
 ## What it does
 
-- **Two looks:** tidy tiles ("OCD mode"), or a loose pile that fades in and out.
+- **Two looks:** a neat grid, or a photo pile that fades in and out. Each setting is explained, with a preview.
 - **Any screen:** portrait, landscape, square or round; small frames to 4K.
 - **Private by default:** a new album shows nowhere until its owner ticks a screen. A personal screen shows only its owner's photos. The server enforces this.
 - **Your own accounts:** an administrator approves a server; each person signs in with their own account.
@@ -32,7 +32,9 @@ Family photos on the screens around your home, with Home Assistant. Each person 
 Then add it under **Settings > Devices & services > Add integration > Mantelpiece** and follow the [setup guide](docs/setup.md).
 You can leave every field of that form empty.
 
-![Choosing where each album shows](docs/images/page-person.png)
+![Albums, and which screens show them](docs/images/page-person.png)
+
+![Setting up a screen, with a preview](docs/images/page-admin.png)
 
 ## Sources
 

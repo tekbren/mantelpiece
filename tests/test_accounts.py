@@ -91,7 +91,7 @@ class Accounts(unittest.TestCase):
     async def find_user(self, user):
         return None if user in self.deleted else user
 
-    def send(self, command, user, admin=False, **msg):
+    def send(self, command, user, admin=False, /, **msg):
         connection = Connection(user, admin)
         asyncio.run(command(self.hass, connection, {"id": 1, **msg}))
         return connection
@@ -298,6 +298,91 @@ class Accounts(unittest.TestCase):
             found, offline, total = asyncio.run(self.hub.next_photo("fridge"))
             self.assertEqual((found, offline, total), (None, 1, 1))
         self.assertEqual(len(asked), 1)
+
+
+    def test_only_the_owner_gets_pictures_of_a_personal_album(self):
+        key = self.ticked_album()
+        async def listing(k):
+            return [((n, "k"), n) for n in range(20)]
+        self.hub._list = listing
+        mine = self.send(m.ws_sample, "alex", key=key).result
+        self.assertEqual((mine["total"], len(mine["urls"])), (20, 6))
+        self.assertEqual(sorted(v[2][0] for v in self.hub.links.values()), list(range(14, 20)))
+        for who, admin in (("jo", False), ("boss", True), ("fridge", False)):
+            self.assertEqual(self.send(m.ws_sample, who, admin, key=key).error, "unauthorized", who)
+
+    def test_an_administrator_may_look_at_a_shared_album_only_until_it_has_an_owner(self):
+        data = m.rules.empty()
+        data["albums"] = {"dir:1": {"owner": None, "screens": []}}
+        self.assertTrue(m.rules.may_preview(data, "boss", True, "dir:1"))
+        self.assertFalse(m.rules.may_preview(data, "jo", False, "dir:1"))
+        data["albums"]["dir:1"]["owner"] = "jo"
+        self.assertFalse(m.rules.may_preview(data, "boss", True, "dir:1"))
+        self.assertTrue(m.rules.may_preview(data, "jo", False, "dir:1"))
+
+    def test_an_album_that_cannot_be_listed_says_so(self):
+        key = self.ticked_album()
+        async def listing(k):
+            raise OSError
+        self.hub._list = listing
+        self.assertEqual(self.send(m.ws_sample, "alex", key=key).result, {"total": None, "urls": []})
+
+    def test_screen_settings_change_only_what_is_sent_and_stay_within_limits(self):
+        m.rules.set_screen(self.hub.data, "fridge", "Fridge", None)
+        def change(**msg):
+            return self.send(m.ws_settings, "boss", True, user="fridge", **msg)
+        self.assertIsNone(change(look={"every": 99999, "ocd": True, "bogus": 1}).error)
+        screen = self.hub.data["screens"]["fridge"]
+        self.assertEqual((screen["look"]["every"], screen["look"]["ocd"], screen["look"]["show_clock"]), (3600, True, True))
+        self.assertNotIn("bogus", screen["look"])
+        change(look={"show_clock": False, "weather_entity": "weather.home"})
+        change(look={"weather_entity": ""})
+        screen = self.hub.data["screens"]["fridge"]
+        self.assertEqual((screen["look"]["ocd"], screen["look"]["show_clock"]), (True, False))
+        self.assertNotIn("weather_entity", screen["look"])
+        self.assertEqual(change(play={"order": "sideways"}).error, "invalid_setting")
+        self.assertIsNone(change(play={"order": "ordered"}, name="  ").error)
+        screen = self.hub.data["screens"]["fridge"]
+        self.assertEqual((screen["play"]["order"], screen["name"]), ("ordered", "Fridge"))
+        self.assertEqual(self.send(m.ws_settings, "boss", True, user="gone", name="x").error, "unknown_screen")
+
+    def test_making_a_screen_personal_takes_other_peoples_albums_off(self):
+        key = self.ticked_album()
+        self.send(m.ws_settings, "boss", True, user="fridge", owner="jo")
+        self.assertEqual(self.hub.data["albums"][key]["screens"], [])
+
+    def test_a_screen_needs_a_real_user(self):
+        self.deleted = ("gone",)
+        for user in ("", "gone"):
+            self.assertEqual(self.send(m.ws_screen, "boss", True, user=user, name="x", owner=None, remove=False).error, "unknown_user", user)
+        self.assertEqual(self.hub.data["screens"], {})
+
+    def status(self, token, user, admin=False):
+        class Request(dict):
+            app = {m.KEY_HASS: self.hass}
+        answer = []
+        m.web.Response = lambda **kw: answer.append(kw.get("status", 200))
+        request = Request(hass_user=types.SimpleNamespace(id=user, is_admin=admin))
+        asyncio.run(m.PhotoView().get(request, token))
+        return answer[-1]
+
+    def test_a_picture_link_is_checked_again_every_time_it_is_used(self):
+        key = self.ticked_album()
+
+        async def picture(k, ref):
+            return b"x", "image/jpeg"
+
+        self.hub.image = picture
+        self.hub.link("alex", key, (1, "k"), 600, True)
+        sample = next(iter(self.hub.links))
+        self.hub.link("fridge", key, (1, "k"), 60)
+        shown = next(t for t in self.hub.links if t != sample)
+        self.assertEqual((self.status(sample, "alex"), self.status(shown, "fridge")), (200, 200))
+        self.assertEqual((self.status(sample, "boss", True), self.status(shown, "alex")), (404, 404))     # somebody else's link
+        self.send(m.ws_show, "alex", key=key, screens=[])
+        self.assertEqual((self.status(sample, "alex"), self.status(shown, "fridge")), (200, 404))
+        self.send(m.ws_account, "alex", remove=next(iter(self.hub.data["accounts"])))
+        self.assertEqual(self.status(sample, "alex"), 404)
 
 
 class SharedSpace(unittest.TestCase):

@@ -25,6 +25,8 @@ DOMAIN = "mantelpiece"
 _LOGGER = logging.getLogger(__name__)
 LIST_AGE = 600      # seconds a list of photo names is kept in memory; pictures themselves are never kept
 LINK_AGE = 60
+SAMPLE_AGE = 600      # links for the page's own thumbnails and preview; access is checked again at every request
+SAMPLES = 6
 SOURCE_WAIT = 30      # seconds; one unreachable server must not hold up every screen
 LIST_WAIT = 180       # seconds to list the photos of one large album
 MIN_GAP = 30          # seconds; opening the page cannot make Home Assistant ask the servers more often than this
@@ -157,24 +159,37 @@ class Hub:
             return await self.signed_in(key.split(":")[1], lambda nas: nas.photos(album.get("passphrase"), album.get("album_id"), album.get("shared", False)), LIST_WAIT)
         return await self.signed_in(None, lambda nas: nas.photos(album["passphrase"]), LIST_WAIT)
 
+    async def photos_of(self, key):
+        """The list for one source, kept until the next refresh; None while it cannot be had."""
+        if rules.source(key) in self.down:
+            return None
+        async with self.listing.setdefault(key, asyncio.Lock()):
+            if key not in self.lists and rules.source(key) not in self.down:
+                found = None
+                try:
+                    found = await self._list(key)
+                except Exception as err:  # noqa: BLE001
+                    _LOGGER.debug("Source %s not reachable", key, exc_info=True)
+                    if isinstance(err, (asyncio.TimeoutError, OSError)) and not key.startswith("dir:"):
+                        self.down.add(rules.source(key))
+                self.lists[key] = found     # None: failed, not asked again before the next refresh
+            return self.lists.get(key)
+
+    def link(self, user_id, key, ref, age, sample=False):
+        """A short-lived address for one picture, good only for this user."""
+        now = time.monotonic()
+        self.links = {t: v for t, v in self.links.items() if v[3] > now}
+        token = secrets.token_urlsafe(24)
+        self.links[token] = (user_id, key, ref, now + age, sample)
+        return async_sign_path(self.hass, f"/api/mantelpiece/photo/{token}", timedelta(seconds=age))
+
     async def next_photo(self, screen_id):
         """(found or None, sources offline, sources in all) for one screen."""
         await self.refresh()
         keys = rules.visible(self.data, screen_id)
         refs, items, offline = {}, [], 0
         for key in keys:
-            found = None
-            if rules.source(key) not in self.down:
-                async with self.listing.setdefault(key, asyncio.Lock()):
-                    if key not in self.lists and rules.source(key) not in self.down:
-                        try:
-                            found = await self._list(key)
-                        except Exception as err:  # noqa: BLE001
-                            _LOGGER.debug("Source %s not reachable", key, exc_info=True)
-                            if isinstance(err, (asyncio.TimeoutError, OSError)) and not key.startswith("dir:"):
-                                self.down.add(rules.source(key))
-                        self.lists[key] = found     # None: failed, not asked again before the next refresh
-                    found = self.lists.get(key)
+            found = await self.photos_of(key)
             if found is None:
                 offline += 1
                 continue
@@ -211,7 +226,9 @@ class PhotoView(HomeAssistantView):
         hub = request.app[KEY_HASS].data.get(DOMAIN)
         link = hub and hub.links.get(token)
         # same user, still in date, and still allowed: unticking takes effect at once
-        if not link or link[0] != request["hass_user"].id or link[3] < time.monotonic() or not rules.allowed(hub.data, link[0], link[1]):
+        user = request["hass_user"]
+        if not link or link[0] != user.id or link[3] < time.monotonic() or not (
+                rules.may_preview(hub.data, user.id, user.is_admin, link[1]) if link[4] else rules.allowed(hub.data, link[0], link[1])):
             return web.Response(status=404)
         try:
             body, kind = await hub.image(link[1], link[2])
@@ -230,11 +247,7 @@ async def ws_next(hass, connection, msg):
     look = hub.data["screens"].get(connection.user.id, {}).get("look", {})
     if not found:
         return connection.send_result(msg["id"], {"url": None, "down": offline, "total": total, "look": look})
-    now = time.monotonic()
-    hub.links = {t: v for t, v in hub.links.items() if v[3] > now}
-    token = secrets.token_urlsafe(24)
-    hub.links[token] = (connection.user.id, *found, now + LINK_AGE)
-    url = async_sign_path(hass, f"/api/mantelpiece/photo/{token}", timedelta(seconds=LINK_AGE))
+    url = hub.link(connection.user.id, *found, LINK_AGE)
     connection.send_result(msg["id"], {"url": url, "down": offline, "total": total, "look": look})
 
 
@@ -264,7 +277,47 @@ async def ws_get(hass, connection, msg):
     users = [{"id": u.id, "name": u.name} for u in await hass.auth.async_get_users() if not u.system_generated] if me.is_admin else []
     connection.send_result(msg["id"], {"me": me.id, "admin": me.is_admin, "screens": screens, "albums": albums, "users": users,
                                        "servers": servers, "accounts": accounts,
-                                       "folders": hub.data["folders"] if me.is_admin else {}})
+                                       "folders": hub.data["folders"] if me.is_admin else {}, "defaults": rules.LOOK_DEFAULTS})
+
+
+@websocket_api.websocket_command({vol.Required("type"): "mantelpiece/sample", vol.Required("key"): str})
+@websocket_api.async_response
+async def ws_sample(hass, connection, msg):
+    """How many photos one album holds, and a few of them, for the page."""
+    hub, me, key = hass.data[DOMAIN], connection.user, msg["key"]
+    if not rules.may_preview(hub.data, me.id, me.is_admin, key):
+        return connection.send_error(msg["id"], "unauthorized", "not your album")
+    await hub.refresh()
+    found = await hub.photos_of(key) if key in hub.data["albums"] else None
+    # things may have changed while the server was answering
+    if found is None or not rules.may_preview(hub.data, me.id, me.is_admin, key):
+        return connection.send_result(msg["id"], {"total": None, "urls": []})
+    newest = sorted(found, key=lambda item: item[1] or 0, reverse=True)[:SAMPLES]
+    connection.send_result(msg["id"], {"total": len(found), "urls": [hub.link(me.id, key, ref, SAMPLE_AGE, True) for ref, _ in newest]})
+
+
+@websocket_api.websocket_command({vol.Required("type"): "mantelpiece/settings", vol.Required("user"): str, vol.Optional("name"): str,
+                                  vol.Optional("owner"): vol.Any(str, None), vol.Optional("look"): dict, vol.Optional("play"): dict})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_settings(hass, connection, msg):
+    """Change one screen. Only what is sent changes."""
+    hub = hass.data[DOMAIN]
+    screen = hub.data["screens"].get(msg["user"])
+    if not screen:
+        return connection.send_error(msg["id"], "unknown_screen", "That screen has been removed")
+    play = picking.defaults() | screen.get("play", {}) | {k: v for k, v in msg.get("play", {}).items() if k in picking.defaults()}
+    if play["order"] not in picking.ORDERS or play["weight"] not in picking.WEIGHTS or not isinstance(play["no_repeat"], bool):
+        return connection.send_error(msg["id"], "invalid_setting", "That order is not known")
+    if "name" in msg or "owner" in msg:
+        rules.set_screen(hub.data, msg["user"], msg.get("name", "").strip() or screen["name"], msg.get("owner", screen["owner"]))
+        screen = hub.data["screens"][msg["user"]]
+    if "look" in msg:     # held to the same limits as the Configure form
+        screen["look"] = rules.look(rules.LOOK_DEFAULTS | screen.get("look", {}) | msg["look"])
+    if "play" in msg:
+        screen["play"] = play
+    await hub.save()
+    connection.send_result(msg["id"])
 
 
 @websocket_api.websocket_command({vol.Required("type"): "mantelpiece/folder", vol.Optional("path"): str, vol.Optional("name"): str, vol.Optional("remove"): str})
@@ -328,6 +381,8 @@ async def ws_owner(hass, connection, msg):
 @websocket_api.async_response
 async def ws_screen(hass, connection, msg):
     hub = hass.data[DOMAIN]
+    if not msg["remove"] and (not msg["user"] or not await hass.auth.async_get_user(msg["user"])):
+        return connection.send_error(msg["id"], "unknown_user", "Choose the user the screen signs in as")
     if not msg["remove"] and any(a["user"] == msg["user"] for a in hub.data["accounts"].values()):
         return connection.send_error(msg["id"], "has_accounts", "This person has their own accounts. A screen cannot have any: they remove them first.")
     rules.set_screen(hub.data, msg["user"], msg["name"], msg["owner"], msg["remove"])
@@ -449,10 +504,10 @@ async def async_setup_entry(hass, entry):
         await hass.http.async_register_static_paths([StaticPathConfig("/mantelpiece_static", str(Path(__file__).parent / "www"), False)])
         frontend.add_extra_js_url(hass, "/mantelpiece_static/mantelpiece-card.js?v=4")
         hass.http.register_view(PhotoView())
-        for command in (ws_next, ws_idle, ws_get, ws_show, ws_owner, ws_screen, ws_folder, ws_play, ws_server, ws_account, ws_space):
+        for command in (ws_next, ws_idle, ws_get, ws_sample, ws_settings, ws_show, ws_owner, ws_screen, ws_folder, ws_play, ws_server, ws_account, ws_space):
             websocket_api.async_register_command(hass, command)
     await panel_custom.async_register_panel(hass, webcomponent_name="mantelpiece-panel", frontend_url_path="mantelpiece",
-                                            module_url="/mantelpiece_static/panel.js?v=8", sidebar_title="Mantelpiece",
+                                            module_url="/mantelpiece_static/panel.js?v=9", sidebar_title="Mantelpiece",
                                             sidebar_icon="mdi:image-multiple", require_admin=False, config={})
     return True
 

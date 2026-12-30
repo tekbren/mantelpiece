@@ -1,5 +1,15 @@
 # Changes
 
+## 0.8.0
+
+The Mantelpiece page in the sidebar is rebuilt.
+
+- **Photos:** your albums with a picture and a photo count. Tap one to choose which screens show it. Your accounts are on the same page.
+- **Screens:** everything for a screen is now here, each setting with a line saying what it does, and only the settings that apply to the chosen look. A preview plays your own photos; other people's are never shown to you.
+- **Set up:** four steps. Screens can be added and removed here, without going to Home Assistant's settings.
+- The Configure dialog still works, with the same settings.
+- After updating, restart Home Assistant and reload the page.
+
 ## 0.7.1
 
 Fixes to auto-start and the new pages, from a review of 0.7.0:

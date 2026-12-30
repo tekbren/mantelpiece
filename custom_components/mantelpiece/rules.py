@@ -48,6 +48,18 @@ LOOK_NUMBERS = {"every": (2, 3600), "fade": (0, 20), "hold": (3, 3600), "max": (
                 "mess": (0, 100), "columns": (0, 3), "rows": (0, 3), "gap": (0, 40), "crop": (0, 100), "idle": (0, 120)}
 IDLE_MINUTES = 5      # a display starts its photos by itself after this long untouched, unless set otherwise
 LOOK_SWITCHES = ("ocd", "show_clock", "show_weather")
+# what a screen starts with once an administrator saves anything for it, on the Mantelpiece page or under Configure
+LOOK_DEFAULTS = {"ocd": False, "shape": "portrait", "size": "hd", "every": 5, "fade": 2, "hold": 14, "crop": 100, "columns": 0, "rows": 0,
+                 "gap": 6, "max": 0, "mess": 50, "min_size": 40, "max_size": 70, "show_clock": True, "show_weather": True, "idle": IDLE_MINUTES}
+
+
+def may_preview(data, user_id, admin, key):
+    """Who may look at an album's pictures on the Mantelpiece page: its owner. An administrator also may while a shared
+    folder or household album has no owner, to decide whose it is. Never anyone else's own account."""
+    album = data["albums"].get(key)
+    if not album or user_id in data["screens"]:
+        return False
+    return album["owner"] == user_id or bool(admin and not album["owner"] and not album.get("fixed"))
 
 
 def look(settings):
